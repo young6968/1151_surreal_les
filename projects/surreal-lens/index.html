@@ -1,0 +1,3455 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=overlays-content">
+<meta name="theme-color" content="#fbfcfb">
+<title>SurrealLens V9</title>
+<style>
+:root {
+  --bg: #fbfcfb;
+  --ink: #1f2a27;
+  --ink-soft: #5d6b67;
+  --line: rgba(31, 42, 39, .12);
+  --glass: rgba(255, 255, 255, .76);
+  --glass-strong: rgba(255, 255, 255, .92);
+  --accent: #3f8f73;
+  --warn: #a5482f;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body {
+  height: 100%;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: -apple-system, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overscroll-behavior: none;
+}
+body { overflow: hidden; }
+button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+button:disabled { opacity: .45; cursor: default; }
+
+.screen { position: fixed; inset: 0; display: none; }
+.screen.on { display: block; }
+
+/* ---------- 入口 ---------- */
+#entry, #error {
+  flex-direction: column; align-items: center; justify-content: center;
+  text-align: center; padding: 24px 16px; gap: 18px;
+  /* 淡淡的菱形網格，呼應擴張網 */
+  background:
+    repeating-linear-gradient(60deg, rgba(31,42,39,.035) 0 1px, transparent 1px 22px),
+    repeating-linear-gradient(-60deg, rgba(31,42,39,.035) 0 1px, transparent 1px 22px),
+    var(--bg);
+}
+#entry.on, #error.on { display: flex; }
+/* 入口沿用 V3 的流動彩帶，白底不變 */
+#entry { background: #fff; overflow: hidden; }
+#ribbons { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; }
+#entry > :not(#ribbons) { position: relative; z-index: 1; }
+.mark { font-size: 12px; font-weight: 600; letter-spacing: .26em; color: var(--ink-soft); }
+.title { font-size: clamp(30px, 9vw, 46px); font-weight: 700; letter-spacing: -.01em; line-height: 1.15; }
+.title em {
+  font-style: normal;
+  background: linear-gradient(100deg, #ff5f6d, #7367ff 45%, #2fd4ff);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+.subtitle { font-size: 16px; color: var(--ink-soft); line-height: 1.7; }
+/* 灰色小字：標題先出現，過一會兒才慢慢浮現 */
+.tag { font-size: 13px; letter-spacing: .06em; color: #9aa3a0; opacity: 0; animation: tag-in 1.6s ease 1.1s forwards; }
+@keyframes tag-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+/* 進入鏡頭：白光漲滿畫面，再退開 */
+#flash { position: fixed; inset: 0; z-index: 20; pointer-events: none; opacity: 0;
+  background: radial-gradient(circle at 50% 56%, #fff 0, #fff 38%, rgba(255,255,255,.92) 70%, rgba(255,255,255,.8) 100%); }
+.primary {
+  margin-top: 8px; padding: 14px 34px; border-radius: 999px;
+  background: var(--glass-strong); border: 1px solid var(--line);
+  box-shadow: 0 6px 24px rgba(31,42,39,.08); font-size: 17px; letter-spacing: .08em;
+}
+#startBtn {
+  display: inline-flex; align-items: center; gap: 14px; padding: 8px 8px 8px 26px;
+  background: rgba(255,255,255,.85); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+  border-color: rgba(20,20,30,.08); box-shadow: 0 12px 40px rgba(20,20,40,.12); letter-spacing: .04em;
+}
+#startBtn .go {
+  width: 42px; height: 42px; border-radius: 50%; background: #111113; color: #fff;
+  display: grid; place-items: center; font-size: 19px;
+}
+.primary:active { transform: scale(.98); }
+.link { font-size: 14px; color: var(--ink-soft); text-decoration: underline; text-underline-offset: 4px; }
+.note { font-size: 12px; color: var(--ink-soft); max-width: 320px; line-height: 1.6; }
+
+/* ---------- 鏡頭 ---------- */
+#lens { background: #fff; }
+/* V9：#scroller 平常不捲動（照片 cover 填滿畫面，和 V7 一樣）；直式照片比視窗高時加上 .scroll，
+   #stage 變成「寬度填滿、高度依照片比例」，用滾輪／觸控往下看完整一張。 */
+#scroller { position: absolute; inset: 0; overflow: hidden; }
+#scroller.scroll { overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; background: #14191a; scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.35) transparent; }
+#stage { position: relative; width: 100%; height: 100%; }
+#scroller.scroll #stage { height: var(--stage-h, 100%); margin-bottom: var(--panel-h, 260px); }
+#analysis { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: none; opacity: .011;
+  pointer-events: auto; -webkit-touch-callout: default; -webkit-user-select: auto; user-select: auto; }
+/* 只在 Reality 模式、分析圖做好之後才出現（.on）；一旦開始畫（等待動畫）或結果圖出現，立刻讓開，結果圖才是右鍵存的那張 */
+#analysis.on { display: block; }
+#surreal.on ~ #analysis, #result.on ~ #analysis { display: none; }
+#video, #still, #surreal, #result {
+  position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
+}
+#still, #surreal, #result { display: none; }
+#surreal.on { display: block; }
+#result.on { display: block; animation: reveal 1.6s ease-out; }
+#result.on.instant { animation: none; }
+/* 結果圖可以直接存：手機長按圖、電腦按右鍵「另存圖片」。上面的偵測層和面板都不擋它（偵測層 pointer-events: none）。
+   存下來的是完整的原圖，不是畫面上被裁切的那一塊。 */
+#result { -webkit-touch-callout: default; -webkit-user-select: auto; user-select: auto; pointer-events: auto; }
+@keyframes fade-wait { from { filter: brightness(1) saturate(1); } to { filter: brightness(1.18) saturate(.55); } }
+@keyframes reveal { from { opacity: 0; filter: brightness(1.8) blur(6px); } to { opacity: 1; filter: none; } }
+.badge.waiting { animation: pulse 1.2s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .45; } }
+
+/* 偵測層：生物發亮、物體只有淡框；只在 Reality 模式顯示 */
+#glow, #boxes { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; display: none; }
+#glow { object-fit: cover; opacity: .9; transition: opacity .3s;
+  filter: drop-shadow(0 0 5px #fff) drop-shadow(0 0 16px rgba(255,255,255,.85)); }
+#glow.on, #boxes.on { display: block; }
+#eyesBtn { opacity: .55; }
+#eyesBtn.on { opacity: 1; }
+#eyesBtn.loading { animation: pulse 1.2s ease-in-out infinite; }
+
+.topbar {
+  position: absolute; left: 0; right: 0; top: 0;
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: calc(10px + env(safe-area-inset-top)) 16px 10px;
+}
+.topbar .right { display: flex; align-items: center; gap: 6px; }
+.topbar .left { display: flex; align-items: center; gap: 10px; }
+/* 小白色光暈：之後要接 GALLERY 的入口（現在只是外觀） */
+/* 柔和的光點：沒有實心的球和輪廓，中心最亮、一路淡到透明（像散景的光斑） */
+.orb { width: 34px; height: 34px; margin: -6px; border-radius: 50%; flex: none; padding: 0; position: relative;
+  background: radial-gradient(circle, rgba(255,255,255,.95) 0, rgba(255,255,255,.72) 12%, rgba(255,255,255,.4) 30%, rgba(255,255,255,.14) 50%, rgba(255,255,255,0) 70%);
+  filter: drop-shadow(0 0 7px rgba(0,0,0,.16)); animation: orb-breathe 4s ease-in-out infinite; }
+@keyframes orb-breathe { 50% { transform: scale(1.12); opacity: .82; } }
+@media (prefers-reduced-motion: reduce) { .orb { animation: none; } }
+.brand, .pill, .badge, .gear {
+  background: var(--glass); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px; font-size: 13px;
+  white-space: nowrap;
+}
+.brand { letter-spacing: .12em; }
+.pill b { font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.badge { font-size: 11px; color: var(--ink-soft); }
+.badge:empty { display: none; }
+.badge.live { color: var(--accent); border-color: rgba(63,143,115,.4); }
+.gear { width: 34px; height: 34px; padding: 0; display: grid; place-items: center; font-size: 16px; }
+@media (max-width: 300px) { .brand { display: none; } }
+
+.caption {
+  position: absolute; left: 16px; right: 16px;
+  bottom: calc(var(--panel-h, 260px) + 12px);
+  background: var(--glass-strong); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+  border: 1px solid var(--line); border-radius: 16px; padding: 12px 14px;
+  font-size: 14px; line-height: 1.6; display: none;
+}
+.caption.on { display: block; }
+.caption .q { font-size: 15px; }
+.caption small { display: block; margin-top: 4px; color: var(--ink-soft); font-size: 12px; }
+.caption .err { color: var(--warn); }
+.caption a { color: var(--accent); }
+
+/* ---------- 下方半透明面板 ---------- */
+/* 不再是一大塊面板：白字直接疊在畫面上，底部只有一層淡淡的漸層讓白字在白色建築上也讀得到 */
+.panel {
+  position: absolute; left: 0; right: 0; bottom: 0; color: #fff;
+  background: linear-gradient(to top, rgba(18,26,23,.5), rgba(18,26,23,.22) 65%, rgba(18,26,23,0));
+  padding: 18px 14px calc(10px + env(safe-area-inset-bottom));
+  text-shadow: 0 1px 3px rgba(0,0,0,.55);
+}
+.handle { display: block; margin: 0 auto 4px; width: 44px; height: 14px; position: relative; }
+.handle::after { content: ""; position: absolute; left: 8px; right: 8px; top: 5px; height: 3px; border-radius: 3px; background: rgba(255,255,255,.7); }
+.panel-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+.seg { display: inline-flex; background: rgba(255,255,255,.2); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border-radius: 999px; padding: 2px; text-shadow: none; }
+.seg button { padding: 6px 13px; border-radius: 999px; font-size: 13px; color: #fff; min-height: 32px; }
+.seg button.on { background: rgba(255,255,255,.92); color: var(--ink); }
+.summary { display: none; } /* 只顯示三個標籤，不再重複列一行摘要 */
+.row[hidden] { display: none; }
+.labels.none::before { content: "Nothing in view yet"; grid-column: 1 / -1; font-size: 12px; color: rgba(255,255,255,.7); padding: 6px 0; }
+
+.labels { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px 14px; }
+.row {
+  display: grid; grid-template-columns: 1fr auto; grid-template-areas: "name pct" "track track";
+  align-items: center; gap: 2px 4px; padding: 3px 0; width: 100%; text-align: left; color: #fff;
+}
+.row .name { grid-area: name; font-size: 12px; opacity: .9; }
+.row .name em { display: none; }
+.row .pct { grid-area: pct; font-size: 11px; opacity: .8; text-align: right; font-variant-numeric: tabular-nums; }
+.row .track { grid-area: track; display: block; height: 2px; border-radius: 2px; background: rgba(255,255,255,.28); overflow: hidden; }
+.row .fill { display: block; height: 100%; width: 0; border-radius: 2px; background: rgba(255,255,255,.9); transition: width .25s linear; }
+.row.top .name, .row.top .pct { opacity: 1; font-weight: 600; }
+.row.used .fill { background: #8fe6c2; }
+
+/* 展開十個小條：字小一點、行距緊一點，背景的漸層加深一點才讀得到 */
+.panel.open { background: linear-gradient(to top, rgba(18,26,23,.66), rgba(18,26,23,.34) 72%, rgba(18,26,23,0)); }
+.panel.open .labels { gap: 0 14px; }
+.panel.open .row { padding: 1px 0; }
+.panel.open .row .name { font-size: 11px; opacity: .8; }
+.panel.open .row.top .name, .panel.open .row.used .name { opacity: 1; }
+.panel.open .row .pct { font-size: 10px; }
+
+/* ---------- 設定 ---------- */
+/* 設定從頂部落下：欄位在畫面最上面，鍵盤從下面升起時不會把它們頂走或讓版面亂跳 */
+#settings {
+  position: fixed; inset: 0; display: none; align-items: flex-start; justify-content: center;
+  background: rgba(31,42,39,.25); z-index: 30;
+  overflow-y: auto; overscroll-behavior: contain;
+}
+#settings.on { display: flex; }
+.sheet {
+  width: 100%; max-width: 520px; background: var(--glass-strong);
+  backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+  border-radius: 0 0 22px 22px; padding: calc(18px + env(safe-area-inset-top)) 16px 18px;
+  display: flex; flex-direction: column; gap: 12px;
+  animation: sheet-in .24s cubic-bezier(.2,.7,.2,1);
+}
+@keyframes sheet-in { from { transform: translateY(-40px); opacity: 0; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .sheet { animation: none; } }
+#entry > #gearBtn { position: absolute; top: calc(12px + env(safe-area-inset-top)); right: 14px; z-index: 2; }
+.brand { cursor: pointer; }
+/* 錄影按鈕與「存影片」小條 */
+#recBtn { color: #d23b3b; }
+#recBtn.on { background: rgba(255,255,255,.96); animation: pulse 1.2s ease-in-out infinite; }
+#recBtn[hidden], .savevideo[hidden] { display: none; }
+.savevideo { position: absolute; left: 50%; top: calc(64px + env(safe-area-inset-top)); transform: translateX(-50%); z-index: 6;
+  display: flex; align-items: center; background: rgba(20,20,22,.9); border-radius: 999px; padding: 2px 4px 2px 12px; }
+.savevideo button { color: #fff; font-size: 14px; padding: 9px 10px; }
+.savevideo #closeVideoBtn { opacity: .7; font-size: 19px; line-height: 1; }
+.savevideo #folderBtn { opacity: .75; font-size: 12px; }
+#folderBtn[hidden] { display: none; }
+.toast { position: fixed; left: 50%; bottom: calc(28px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 40;
+  padding: 10px 16px; border-radius: 999px; background: rgba(20,20,22,.88); color: #fff; font-size: 13px; white-space: nowrap;
+  animation: sheet-in .24s ease; }
+.sheet h2 { font-size: 18px; font-weight: 500; }
+.sheet p { font-size: 13px; color: var(--ink-soft); line-height: 1.6; }
+.sheet label { font-size: 13px; display: flex; flex-direction: column; gap: 6px; }
+.sheet input {
+  font: inherit; font-size: 16px; padding: 10px 12px; border-radius: 12px;
+  border: 1px solid var(--line); background: #fff; color: var(--ink);
+}
+.sheet .actions { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; }
+.sheet .actions button { padding: 10px 18px; border-radius: 999px; border: 1px solid var(--line); background: #fff; font-size: 14px; }
+.sheet .actions .save { background: var(--ink); color: #fff; border-color: var(--ink); }
+#healthMsg { font-size: 13px; line-height: 1.6; min-height: 1.6em; }
+
+/* ---------- V9 Gallery：存這台裝置上的照片結果與影片 ---------- */
+#entry > #entryOrb { position: absolute; top: calc(20px + env(safe-area-inset-top)); left: 18px; z-index: 2; }
+#gallery { position: fixed; inset: 0; z-index: 25; display: none; background: #000; color: #fff; }
+#gallery.on { display: block; }
+.gtop { position: absolute; left: 0; right: 0; top: 0; z-index: 210; display: flex; align-items: center; justify-content: space-between;
+  padding: calc(10px + env(safe-area-inset-top)) 16px 10px; pointer-events: none; }
+.gtop > * { pointer-events: auto; }
+/* 黑底的弧形走廊：卡片排成一條往兩側彎進去的帶子，中間那張最大、正對你，兩側縮小、轉向中間。滾輪／拖曳／方向鍵左右移動。 */
+#gstage { position: absolute; inset: 0; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none;
+  background: radial-gradient(ellipse at 50% 55%, #161b1d 0, #000 72%); }
+#grail { position: absolute; inset: 0; perspective: 1000px; perspective-origin: 50% 46%; }
+.gzip { padding: 8px 16px; border-radius: 999px; background: rgba(255,255,255,.14); color: #fff; font-size: 13px; }
+#gallery.white .gzip, #gallery:has(#gview.on) .gzip { display: none; }
+.glc { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.gc { position: absolute; left: 50%; top: 47%; width: var(--cw, 280px); height: auto; display: none; cursor: pointer; will-change: transform, opacity; }
+.ghead { position: absolute; left: clamp(18px, 5vw, 60px); top: calc(64px + env(safe-area-inset-top)); z-index: 200; pointer-events: none; max-width: 38ch; }
+.gtitle { font-size: clamp(24px, 4.4vw, 40px); font-weight: 700; letter-spacing: -.01em; line-height: 1.1; color: #fff; }
+.gsub { font-size: 12px; color: rgba(255,255,255,.55); margin-top: 8px; line-height: 1.6; }
+#gcap { position: absolute; left: 0; right: 0; bottom: calc(26px + env(safe-area-inset-bottom)); z-index: 200; pointer-events: none;
+  text-align: center; font-size: 12px; letter-spacing: .14em; color: rgba(255,255,255,.78); }
+#gcap small { display: block; margin-top: 6px; letter-spacing: .06em; font-size: 11px; color: rgba(255,255,255,.45); }
+#gempty { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(80vw, 40ch); text-align: center;
+  font-size: 14px; line-height: 1.8; color: rgba(255,255,255,.7); z-index: 200; }
+#gempty[hidden] { display: none; }
+.gtop .gl { display: flex; align-items: center; gap: 10px; }
+
+/* 白色 Gallery：單螢幕空間式畫廊。同一批作品依目前標籤分數，重新分布成前景／背景；十個標籤散布在畫面中當作可點的文字座標，不再是一條水平導覽列 */
+#gwhite { position: absolute; inset: 0; z-index: 1; isolation: isolate; display: none; overflow: hidden; background: #fff; color: var(--ink); }
+#gallery.white { background: #fff; color: var(--ink); }
+#gallery.white #gstage { display: none; }
+#gallery.white #gwhite { display: block; }
+#gallery.white .orb { background: radial-gradient(circle, rgba(21,21,21,.85) 0, rgba(21,21,21,.6) 12%, rgba(21,21,21,.32) 30%, rgba(21,21,21,.11) 50%, rgba(21,21,21,0) 70%);
+  filter: none; }
+.whead { position: absolute; left: clamp(14px, 3vw, 26px); top: calc(50px + env(safe-area-inset-top)); z-index: 40; max-width: 24ch; pointer-events: none; }
+.whead .gtitle { color: var(--ink); font-size: 13px; font-weight: 600; letter-spacing: .16em; text-transform: uppercase; opacity: .7; }
+/* 標籤：散布在畫面各處的純文字座標，容器蓋滿整個畫布但自己不吃點擊，只有文字本身可點 */
+#wlabels { position: absolute; inset: 0; z-index: 60; pointer-events: none; }
+.wlabel { position: absolute; left: 0; top: 0; pointer-events: auto; font-size: 13px; letter-spacing: .1em; color: var(--ink-soft);
+  padding: 3px 2px; transition: color .2s, opacity .2s, transform .5s cubic-bezier(.2,.7,.2,1);
+  /* 白色柔光暈，確保疊在任何照片上方時文字仍然可讀，同時保持純文字、不加厚重背景 */
+  text-shadow: 0 0 2px #fff, 0 0 5px #fff, 0 0 9px #fff, 0 0 14px #fff; }
+.wlabel:hover { color: var(--ink); }
+.wlabel.on { color: var(--ink); font-weight: 600; }
+.wlabel.on::after { content: ""; display: block; height: 1px; margin-top: 3px; background: var(--ink);
+  text-shadow: none; box-shadow: 0 0 5px #fff, 0 0 9px #fff; }
+/* 2.5D：#gwhite 是鏡頭（透視），#wcanvas 是場景（滾輪把它往前／往後推），每張照片依分數放在不同深度。
+   .wc／.wfl 也保留 3D，滑鼠靠近放大時照片能真的往前移到其他照片前面 */
+#gwhite { perspective: 1200px; perspective-origin: 50% 50%; user-select: none; -webkit-user-select: none; }
+#gwhite img { -webkit-user-drag: none; }
+#wcanvas { position: absolute; inset: 0; z-index: 1; transform-style: preserve-3d; will-change: transform; }
+#wcanvas:not(.flow) .wc, #wcanvas:not(.flow) .wfl { transform-style: preserve-3d; }
+.wc { position: absolute; left: 0; top: 0; cursor: pointer; transform-origin: 50% 50%;
+  transition: transform .8s cubic-bezier(.2,.7,.2,1), width .8s cubic-bezier(.2,.7,.2,1), opacity .5s ease;
+  will-change: transform; }
+/* 滑鼠：純白十字，加一圈很淡的陰影，在白底上也看得到；旁邊顯示這張照片最高的標籤 */
+@media (hover: hover) and (pointer: fine) {
+  #gwhite:not(.flowing), #gwhite:not(.flowing) .wc, #gwhite:not(.flowing) .wlabel { cursor: none; }
+}
+#wcursor { position: absolute; left: 0; top: 0; z-index: 300; pointer-events: none; color: #fff;
+  filter: drop-shadow(0 0 1px rgba(0,0,0,.8)) drop-shadow(0 1px 4px rgba(0,0,0,.4));
+  opacity: 0; transition: opacity .2s; will-change: transform; }
+#wcursor.on { opacity: 1; }
+#wcursor::before, #wcursor::after { content: ""; position: absolute; background: #fff; }
+#wcursor::before { left: -12px; top: -1px; width: 24px; height: 2px; }
+#wcursor::after { left: -1px; top: -12px; width: 2px; height: 24px; }
+#wcursor span { position: absolute; left: 16px; top: 6px; white-space: nowrap; font-size: 12px; letter-spacing: .12em;
+  opacity: 0; transform: translateY(3px); transition: opacity .25s, transform .25s; }
+#wcursor.lab span { opacity: 1; transform: none; }
+/* 呼吸：每張圖自己的節奏，輕輕上下左右浮動、微微放大縮小 */
+.wfl { position: relative; animation: wbreathe var(--bd, 7s) ease-in-out var(--bdl, 0s) infinite; will-change: transform;
+  box-shadow: 0 6px 22px rgba(31,42,39,.12); }
+@keyframes wbreathe {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  33% { transform: translate3d(var(--bx, 4px), var(--by, -6px), 0) scale(1.012); }
+  66% { transform: translate3d(calc(var(--bx, 4px) * -.6), calc(var(--by, -6px) * .5), 0) scale(.995); }
+}
+@media (prefers-reduced-motion: reduce) { .wfl { animation: none; } }
+/* 放大由 JS 依滑鼠距離設定（越近越大），這裡只負責讓變化滑順 */
+.wc img { display: block; width: 100%; height: auto; border-radius: 1px; transition: transform .28s cubic-bezier(.2,.7,.2,1); }
+.wc .wfl { transition: box-shadow .45s; }
+.wc:hover .wfl { box-shadow: 0 16px 40px rgba(31,42,39,.22); }
+/* 切換黑／白 Gallery 時，從小光暈中心長出來蓋滿螢幕的光 */
+#gburst { position: fixed; z-index: 400; pointer-events: none; border-radius: 50%; will-change: transform, opacity; }
+.wc .tags { position: absolute; left: 0; right: 0; bottom: 0; display: flex; flex-wrap: wrap; gap: 2px 8px; padding: 18px 8px 6px;
+  font-size: 10px; letter-spacing: .05em; color: #fff; background: linear-gradient(to top, rgba(0,0,0,.55), rgba(0,0,0,0)); opacity: 0; transition: opacity .25s; pointer-events: none; }
+#gwhite:not(.flowing) .wc .tags { display: none; }   /* 桌機：標籤改由十字游標旁顯示 */
+.wc:hover .tags { opacity: 1; }
+#gmenu { position: fixed; z-index: 230; min-width: 120px; padding: 4px; border-radius: 10px; background: rgba(28,32,31,.96); box-shadow: 0 10px 30px rgba(0,0,0,.5); }
+#gmenu[hidden] { display: none; }
+/* 手指好按：光暈的點按範圍加大到約 46px */
+.orb::before { content: ""; position: absolute; inset: -12px; }
+#gallery.white .gtop { background: linear-gradient(#fff 72%, rgba(255,255,255,0)); padding-bottom: 14px; }
+/* 看單張大圖（深色罩）時，白色模式的白條不要蓋在深色上面 */
+#gallery.white:has(#gview.on) .gtop { background: none; }
+/* 看單張大圖時，後面轉盤的標題與說明文字不要透出來蓋在圖上 */
+#gallery:has(#gview.on) #gstage { visibility: hidden; }
+/* 窄螢幕：改成可捲動、觸控友善的簡單排列，不強行套用桌機的空間構圖 */
+@media (max-width: 760px) {
+  .gc { top: 51%; }
+  #gstage .gsub { display: none; }
+  .ghead { top: calc(60px + env(safe-area-inset-top)); }
+  #gcap { bottom: calc(20px + env(safe-area-inset-bottom)); padding: 0 14px; }
+  #gwhite { overflow-y: auto; overflow-x: hidden; }
+  .whead { position: static; padding: calc(56px + env(safe-area-inset-top)) 16px 2px; max-width: none; }
+  #wlabels.row { position: static; display: flex; flex-wrap: nowrap; overflow-x: auto; gap: 4px; padding: 6px 12px 10px; scrollbar-width: none; }
+  #wlabels.row::-webkit-scrollbar { display: none; }
+  #wlabels.row .wlabel { position: static; transform: none !important; flex: none; font-size: 14px; padding: 6px 11px; border-radius: 999px; background: rgba(31,42,39,.06); }
+  #wlabels.row .wlabel.on { background: var(--ink); color: #fff; }
+  #wlabels.row .wlabel.on::after { display: none; }
+  #wcanvas.flow { position: static; display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; padding: 4px 12px 32px; }
+  #wcanvas.flow .wc { position: static; width: auto !important; transform: none !important; }
+  #wcanvas.flow { transform: none !important; }
+}
+#gmenu button { display: block; width: 100%; text-align: left; padding: 9px 14px; border-radius: 7px; font-size: 14px; color: #ff8a7a; }
+#gmenu button:hover { background: rgba(255,255,255,.1); }
+#gview { position: absolute; inset: 0; z-index: 5; background: rgba(12,16,15,.95); display: none; flex-direction: column; }
+#gview.on { display: flex; }
+#gvStage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: calc(56px + env(safe-area-inset-top)) 12px 8px; }
+#gvStage img, #gvStage video { max-width: 100%; max-height: 100%; object-fit: contain; -webkit-touch-callout: default; user-select: auto; }
+.gvbar { display: flex; gap: 8px; justify-content: center; align-items: center; flex-wrap: wrap; padding: 6px 12px calc(14px + env(safe-area-inset-bottom)); }
+.gvbar button { padding: 8px 16px; border-radius: 999px; background: rgba(255,255,255,.14); color: #fff; font-size: 13px; }
+.gvbar button.on { background: #fff; color: var(--ink); }
+.gvbar .sep { width: 1px; height: 18px; background: rgba(255,255,255,.25); margin: 0 4px; }
+/* Dream-work reading: text sits in the black space beside the picture (Reading tab only) */
+#gvStage.reading { gap: 3vw; }
+#gvStage.reading img { flex: 0 1 auto; max-width: 46%; }
+.gvL, .gvR { flex: 1 1 0; min-width: 0; max-height: 100%; overflow-y: auto; color: #d9d9d6; font-size: 13.5px; line-height: 1.85; scrollbar-width: none; }
+.gvL { text-align: left; padding-left: 2vw; } .gvR { padding-right: 4vw; }
+.gvL::-webkit-scrollbar, .gvR::-webkit-scrollbar { display: none; }
+.gvL h4, .gvR h4 { margin: 0 0 4px; font-size: 10.5px; font-weight: 500; letter-spacing: .16em; text-transform: uppercase; color: #8d8d89; }
+.gvL section, .gvR section { margin: 0 0 22px; }
+.gvL p, .gvR p { margin: 0; }
+.gvL p.hl, .gvR p.hl { color: #fff; }
+.gvdream { background: none; border: 0; padding: 6px 0; color: #fff; font-size: 13px; letter-spacing: .08em; border-bottom: 1px solid rgba(255,255,255,.4); cursor: pointer; }
+.gvdream:disabled { opacity: .5; cursor: default; }
+.gvdream.quiet { color: #7d7d79; border: 0; font-size: 11px; padding: 0; }
+.gvnote { color: #8d8d89; font-size: 12px; margin-top: 10px; }
+@media (max-width: 820px) {
+  #gvStage.reading { flex-direction: column; justify-content: flex-start; overflow-y: auto; align-items: stretch; gap: 18px; }
+  #gvStage.reading img { max-width: 100%; max-height: 60vh; align-self: center; flex: none; }
+  .gvL, .gvR { flex: none; max-height: none; overflow: visible; padding: 0 8px; }
+}
+#gvClose { position: absolute; top: calc(10px + env(safe-area-inset-top)); right: 14px; width: 36px; height: 36px; border-radius: 50%;
+  background: rgba(255,255,255,.14); color: #fff; font-size: 20px; z-index: 2; }
+</style>
+</head>
+<body>
+
+<div id="flash"></div>
+
+<!-- 入口 -->
+<section id="entry" class="screen on">
+  <canvas id="ribbons"></canvas>
+  <h1 class="title">Surreal<em>Lens</em></h1>
+  <p class="tag">Somewhere in here, it is elsewhere.</p>
+  <button id="startBtn" class="primary">Look in <span class="go" aria-hidden="true">→</span></button>
+  <button id="demoBtn" class="link">Upload a photo</button>
+  <input id="photoInput" type="file" accept="image/*" hidden>
+  <button id="gearBtn" class="gear" aria-label="Settings">⚙</button>
+  <button id="entryOrb" class="orb" aria-label="Gallery" title="Gallery"></button>
+</section>
+
+<!-- 錯誤 -->
+<section id="error" class="screen">
+  <div class="mark">CAN'T OPEN THE CAMERA</div>
+  <p id="errorMsg" class="subtitle"></p>
+  <button id="retryBtn" class="primary">Try again</button>
+  <button id="errorDemoBtn" class="link">Upload a photo</button>
+</section>
+
+<!-- 鏡頭 -->
+<section id="lens" class="screen">
+  <!-- V9：照片層都放在 #stage 裡。直式照片比視窗高時 #scroller 變成可捲動（滑鼠滾輪／觸控），照片以寬度填滿、看得到完整一張 -->
+  <div id="scroller">
+    <div id="stage">
+      <video id="video" playsinline muted autoplay></video>
+      <img id="still" alt="">
+      <canvas id="surreal"></canvas>
+      <img id="result" alt="Reading version of this view">
+      <canvas id="glow"></canvas>
+      <canvas id="boxes"></canvas>
+      <!-- 幾乎透明的一層：右鍵「另存圖片」／手機長按存到的是「照片＋偵測框＋人形光＋標籤百分比」的分析圖，不是原圖 -->
+      <img id="analysis" alt="Analysis of this photo: detections and label percentages" draggable="false">
+    </div>
+  </div>
+
+  <header class="topbar">
+    <div class="left">
+      <div id="brand" class="brand" role="button" aria-label="Back to the first page" title="Back to the first page">‹ SurrealLens</div>
+      <button id="galleryOrb" class="orb" aria-label="Gallery (coming soon)" title="Gallery (coming soon)"></button>
+    </div>
+    <div class="right">
+      <div id="badge" class="badge">Simulated</div>
+      <button id="recBtn" class="gear" aria-label="Record a video" title="Record a video">●</button>
+      <button id="eyesBtn" class="gear on" aria-label="Show detected beings and objects" title="Detection on/off">◎</button>
+    </div>
+  </header>
+
+  <div id="saveVideo" class="savevideo" hidden>
+    <button id="saveVideoBtn">Save video</button>
+    <button id="folderBtn" title="Choose the folder for saved videos" aria-label="Choose folder">Folder</button>
+    <button id="closeVideoBtn" aria-label="Dismiss">×</button>
+  </div>
+
+  <div id="caption" class="caption"></div>
+
+  <section id="panel" class="panel">
+    <button id="handle" class="handle" aria-label="Collapse or expand the panel"></button>
+    <div class="panel-head">
+      <div class="seg">
+        <button id="modeReal" class="on">Reality</button>
+        <button id="modeSurreal">Reading</button>
+      </div>
+      <div id="summary" class="summary"></div>
+    </div>
+    <div id="labels" class="labels"></div>
+  </section>
+</section>
+
+<!-- Gallery：存在這台裝置的歷史紀錄（上傳照片的結果、錄好的影片） -->
+<section id="gallery" aria-label="Gallery">
+  <div class="gtop"><div class="gl">
+    <div id="galleryBack" class="brand" role="button" aria-label="Close the gallery">‹ Gallery</div>
+    <button id="galleryMode" class="orb" aria-label="Switch between the dark and the white gallery" title="Dark gallery: your new works · White gallery: earlier works by label"></button>
+  </div>
+  <button id="galleryZip" class="gzip" title="Download every photo work: the original and the generated picture, in one zip">Download all</button></div>
+  <div id="gstage">
+    <div id="grail"></div>
+    <div class="ghead">
+      <h2 class="gtitle">Gallery</h2>
+      <p class="gsub">Pictures made from your uploaded photos, and the videos you record. Photos are shared with your other devices that use the same access token; videos stay on the device that recorded them.</p>
+    </div>
+    <div id="gcap"></div>
+    <p id="gempty" hidden>Nothing here yet. Upload a photo and tap Reading, or record a video, and it will appear here. Photos sync to your other devices through the Worker.</p>
+  </div>
+  <!-- 白色 Gallery：舊作品（120 張），單螢幕空間式畫廊，依十個散布的標籤分數分前景／背景 -->
+  <div id="gwhite">
+    <div class="whead">
+    </div>
+    <div id="wlabels"></div>
+    <div id="wcanvas"></div>
+    <div id="wcursor"><span></span></div>
+  </div>
+  <div id="gmenu" hidden><button id="gmenuDel">Delete</button></div>
+  <div id="gview">
+    <button id="gvClose" aria-label="Close">×</button>
+    <div id="gvStage"></div>
+    <div class="gvbar" id="gvBar"></div>
+  </div>
+</section>
+
+<!-- 設定：Worker 連線 -->
+<section id="settings">
+  <div class="sheet">
+    <h2>Connection</h2>
+    <label>Worker URL
+      <input id="cfgUrl" type="url" inputmode="url" autocomplete="off" placeholder="https://surreallens-lcm-proxy.xxx.workers.dev">
+    </label>
+    <label>Access token
+      <input id="cfgToken" type="password" autocomplete="off" placeholder="APP_ACCESS_TOKEN">
+    </label>
+    <div class="actions">
+      <button id="testBtn">Test connection</button>
+      <button id="closeBtn">Close</button>
+      <button id="saveBtn" class="save">Save</button>
+    </div>
+    <div id="healthMsg"></div>
+    <p>Reading paints your live view through your SurrealLens fal Worker: while it is open, one frame after another is sent (about one picture every few seconds, for up to two minutes at a time). The live bars are read on your device by a small AI model. Nothing is uploaded until you tap Reading. Settings stay on this device.</p>
+  </div>
+</section>
+
+<script src="old_scores.js"></script>
+<script src="clip_text.js"></script>
+<script src="clip_refs.js"></script>
+<script>
+// ---------- 十標籤（見 綠美圖_十個標籤_轉變與活動.md） ----------
+// g 是推導時的身分（綠／美／圖），介面不顯示，留給之後分析用。
+// cue / low 給 Gemini 判讀濃度；op 是超現實畫法，給生成用。
+const LABELS = [
+  { id: 'chuantang', name: '穿堂', en: 'Passing Through', g: '綠',
+    q: 'At which step do you actually "enter" when you walk in from the park?', zh: '從公園走進大廳，是在哪一步「進來」的？',
+    cue: 'an ordinary building has doors; here the open ground-floor hall has none and the park passes through. Look for colonnades, both ends open, a view straight through to the other side',
+    low: 'an enclosed interior',
+    op: 'huge, clean circular cuts slice through floors and walls so the park path, light and trees pass straight through several storeys; the building becomes even more transparent, never enclosed' },
+  { id: 'jietian', name: '借天', en: 'Borrowed Sky', g: '綠',
+    q: 'What does the borrowed weather turn the hall into?', zh: '借進大廳的天氣，會把大廳變成什麼？',
+    cue: 'an ordinary library shuts the weather out; here the roofed concrete hall lets sky, sun, rain and wind in. Look for sky visible under a roof, sun patches or wet marks on the concrete floor',
+    low: 'fully indoor artificial light, or open air with no roof at all',
+    op: 'the weather moves indoors: a localized rain falls only inside the hall without wetting anyone, or an artificial sun hangs under the roof while mist drifts between the columns' },
+  { id: 'shawang', name: '紗望', en: 'Veiled View', g: '綠',
+    q: 'Is the city seen through the mesh the same city you find when you walk out?', zh: '隔著網看到的城市，和走出去看到的，是同一座嗎？',
+    cue: 'an ordinary library has small windows; here, from high up, the park and the whole city are seen through mesh and glass. Look for mesh or glass with a distant park or skyline behind it',
+    low: 'no distant view',
+    op: 'the distant city becomes translucent fabric sculpture: each tower sewn from sheer gauze, outlined in fine thread' },
+  { id: 'raoyou', name: '繞遊', en: 'Looping Walk', g: '綠',
+    q: 'If you keep circling, where do you end up?', zh: '一直繞下去，最後會到哪裡？',
+    cue: 'ordinary corridors run straight; here ramps coil around the atrium. Look for curved ramps, spiral stairs, curves continuing up or down',
+    low: 'straight circulation or none',
+    op: 'the ramp has no end: it loops upward coil after coil into the open sky, overturning everyday spatial order' },
+  { id: 'zhanren', name: '展人', en: 'Exhibited People', g: '美',
+    q: 'Beside the atrium, who is really watching whom?', zh: '在挑空旁邊，到底是誰在看誰？',
+    cue: 'in an ordinary museum people look at art; here the atrium lets people upstairs watch people below. Look for a high viewpoint looking down, atrium voids, railings, both watchers and watched in view',
+    low: 'only an empty atrium',
+    op: 'extreme height and inverted sightlines: the atrium stretches into an impossibly deep shaft where people below look like fish walking underwater, or the building flips so people seem to walk upside down on the ceiling' },
+  { id: 'shaiguang', name: '篩光', en: 'Sifted Light', g: '美',
+    q: 'What does light leave behind after it passes through the mesh?', zh: '光穿過網之後，留下了什麼？',
+    cue: 'ordinary museums control light artificially; here sunlight is sifted through mesh and thin columns into patterns. Look for clear mesh shadows, column shadows, slits of light on floors or walls',
+    low: 'flat overcast light',
+    op: 'light passing through the mesh turns into a granular material like fine sand, pouring from the openings and piling into dunes on the floor' },
+  { id: 'zizhan', name: '自展', en: 'Self-Exhibit', g: '美',
+    q: 'What is the artwork people stop to photograph most here?', zh: '在綠美圖，人最常停下來拍的作品是什麼？',
+    cue: 'in an ordinary museum only the art is looked at; here seats, lamps, stairs and the building itself are photographed as artworks. Look for close-ups of furniture or building parts as the subject, with no actual artwork',
+    low: 'a real artwork as subject, or a wide view',
+    op: 'scale shift: the soft cloud-shaped seats and fixtures swell into monumental sculptures several storeys tall, and people climb them like ants' },
+  { id: 'fangsheng', name: '放聲', en: 'Released Sound', g: '圖',
+    q: 'When the market noise rises upstairs, what is left of the library?', zh: '市集的聲音傳上樓之後，圖書館還剩下什麼？',
+    cue: 'an ordinary library demands silence; here markets, talks and concerts fill the ground floor and their sound rises through the atrium. Look for crowds, stages, speakers, instruments, stalls',
+    low: 'nobody there',
+    op: 'the noise of the crowd freezes into a suspended explosion of fireworks and smoke, hanging motionless above the hall' },
+  { id: 'liuren', name: '留人', en: 'Lingering', g: '圖',
+    q: 'Once you sit down, when do you leave?', zh: '坐下來之後，人什麼時候才會離開？',
+    cue: 'an ordinary library has rows of desks; here soft cloud-like seats and window counters keep people sitting, lying, lingering. Look for soft seating with people on it (empty soft seats count as medium)',
+    low: 'no seating',
+    op: 'the seats sag and swell like soft elastic sacks, slowly enveloping the people sitting in them' },
+  { id: 'sanjia', name: '散架', en: 'Scattered Shelves', g: '圖',
+    q: 'When shelves are no longer taller than you, how do you find a book?', zh: '書架不再比人高之後，人要怎麼找到書？',
+    cue: 'an ordinary library has rows of shelves taller than people; here shelves are low, curved and scattered like islands. Look for low, curved, island-like shelves you can see over',
+    low: 'no shelves',
+    op: 'books hang in mid-air caught in a vast web of red thread; the classification order becomes a tangled net' },
+];
+
+// 生成規則：只取超過門檻的標籤，最多三個；濃度決定強度
+const THRESHOLD = 40;
+const MAX_OPS = 3;
+const MIN_SOLO = 15; // 沒有標籤超過門檻時，最高的那個至少要到這個數字才畫
+// 畫圖：fal 的 fast-lightning-sdxl/image-to-image（2026-11-15 起；原本的 fast-lcm-diffusion 已被 fal 下架。沒有 LoRA／negative prompt，風格只靠 prompt）
+const STRENGTH = 0.75;   // 2026-11-15 換 lightning 後從 0.7 調高（lightning 同數值較保守）。原照片保留多少：1 = 完全重畫，0 = 原樣
+const REQUEST_TIMEOUT_MS = 60000;
+// Worker 網址不是秘密，直接內建；手機上只需要貼一次通行碼（或點一個含通行碼的連結）
+// 這是 V7 專用的新 Worker，要先用 wrangler deploy 部署，網址才會通
+const DEFAULT_WORKER_URL = 'https://surreallens-lcm-proxy-v9.surreallens-amily.workers.dev';
+const CFG_URL_KEY = 'surreallens_v7_fal_url';     // V7 的新 Worker，不沿用 V6 的設定
+const CFG_TOKEN_KEY = 'surreallens_v7_fal_token';
+
+const $ = id => document.getElementById(id);
+const video = $('video'), still = $('still'), surreal = $('surreal'), result = $('result'), panel = $('panel');
+let stream = null, source = null, mode = 'real', busy = false, analysisTimer = null, captionTimer = null;
+
+function show(id) {
+  for (const s of document.querySelectorAll('.screen')) s.classList.toggle('on', s.id === id);
+  if (id === 'entry') ribbons.start(); else ribbons.stop();
+}
+
+// ---------- 入口彩帶（取自 V3，離開入口就停，省電） ----------
+const ribbons = (() => {
+  const cv = document.getElementById('ribbons'), ctx = cv.getContext('2d');
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  let list = [], t = 0, raf = 0;
+  function resize() {
+    const w = innerWidth, h = innerHeight;
+    cv.width = w * dpr; cv.height = h * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const n = w < 600 ? 3 : 4; // 彩帶少一點，留白多一點
+    list = Array.from({ length: n }, (_, i) => ({
+      y: .08 + .84 * i / (n - 1) + (Math.random() * .06 - .03),
+      a1: (20 + Math.random() * 70) * Math.min(1, w / 900 + .4), a2: 10 + Math.random() * 40,
+      f1: .4 + Math.random() * 1.3, f2: .9 + Math.random() * 1.8,
+      sp: .12 + Math.random() * .3, ph: Math.random() * 6.28,
+      hue: Math.random() * 360, hs: 6 + Math.random() * 18,
+      lw: 1.5 + Math.random() * 3, al: .28 + Math.random() * .3, dir: Math.random() < .5 ? 1 : -1,
+    }));
+  }
+  function frame() {
+    const w = innerWidth, h = innerHeight;
+    ctx.clearRect(0, 0, w, h);
+    t += .014;
+    for (const r of list) {
+      ctx.beginPath();
+      for (let i = 0; i <= 60; i++) {
+        const x = i / 60;
+        const y = r.y * h + Math.sin(x * 6.28 * r.f1 + t * r.sp * r.dir + r.ph) * r.a1
+                + Math.sin(x * 6.28 * r.f2 + t * r.sp * 1.6 * r.dir) * r.a2;
+        i ? ctx.lineTo(x * w, y) : ctx.moveTo(x * w, y);
+      }
+      const hue = (r.hue + t * r.hs) % 360, g = ctx.createLinearGradient(0, 0, w, 0);
+      g.addColorStop(0, `hsla(${hue},85%,62%,${r.al})`);
+      g.addColorStop(.5, `hsla(${(hue + 60) % 360},90%,58%,${r.al})`);
+      g.addColorStop(1, `hsla(${(hue + 120) % 360},85%,62%,${r.al})`);
+      ctx.strokeStyle = g; ctx.lineWidth = r.lw; ctx.lineCap = 'round';
+      ctx.shadowColor = `hsla(${hue},90%,60%,.45)`; ctx.shadowBlur = 14;
+      ctx.stroke();
+    }
+    ctx.shadowBlur = 0;
+    raf = requestAnimationFrame(frame);
+  }
+  addEventListener('resize', resize);
+  resize();
+  return {
+    start() { if (!raf) raf = requestAnimationFrame(frame); },
+    stop() { cancelAnimationFrame(raf); raf = 0; },
+  };
+})();
+ribbons.start();
+function showError(msg) {
+  $('errorMsg').textContent = msg;
+  show('error');
+}
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+// ---------- 設定（存在這台裝置） ----------
+function loadCfg() {
+  try { return { url: (localStorage.getItem(CFG_URL_KEY) || '').trim() || DEFAULT_WORKER_URL, token: localStorage.getItem(CFG_TOKEN_KEY) || '' }; }
+  catch (e) { return { url: DEFAULT_WORKER_URL, token: '' }; }
+}
+function saveCfg(url, token) {
+  try { localStorage.setItem(CFG_URL_KEY, url.trim()); localStorage.setItem(CFG_TOKEN_KEY, token); return true; }
+  catch (e) { return false; }
+}
+
+// 含通行碼的連結：…/index.html?v=42#t=通行碼
+// 開一次就存進這台裝置，並立刻把通行碼從網址列拿掉（#後面的部分本來就不會送給任何伺服器）
+(function importTokenFromLink() {
+  const m = /[#&]t=([A-Za-z0-9_-]{16,128})/.exec(location.hash);
+  if (!m) return;
+  const ok = saveCfg(loadCfg().url, m[1]);
+  try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+  toast(ok ? 'Connection saved on this device.' : 'Could not save (storage is blocked in this browser).');
+})();
+function toast(msg, ms = 6000) {
+  const el = document.createElement('div');
+  el.className = 'toast';
+  el.textContent = msg;
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), ms);
+}
+function openSettings(msg) {
+  const cfg = loadCfg();
+  $('cfgUrl').value = cfg.url;
+  $('cfgToken').value = cfg.token;
+  $('healthMsg').textContent = msg || '';
+  ribbons.stop(); // 打字時背景不要一直動
+  $('settings').classList.add('on');
+}
+function closeSettings() {
+  $('settings').classList.remove('on');
+  if ($('entry').classList.contains('on')) ribbons.start();
+}
+$('gearBtn').addEventListener('click', () => openSettings());
+$('closeBtn').addEventListener('click', closeSettings);
+$('saveBtn').addEventListener('click', () => {
+  const ok = saveCfg($('cfgUrl').value, $('cfgToken').value);
+  $('healthMsg').textContent = ok ? 'Saved on this device.' : 'Could not save (storage is blocked in this browser).';
+  if (ok) setTimeout(closeSettings, 600);
+});
+// /v1/health 只驗證 Worker 與通行碼，不會呼叫 fal，不花額度
+$('testBtn').addEventListener('click', async () => {
+  const url = $('cfgUrl').value.trim().replace(/\/+$/, ''), token = $('cfgToken').value;
+  if (!url || !token) { $('healthMsg').textContent = 'Fill in both fields first.'; return; }
+  $('healthMsg').textContent = 'Testing…';
+  try {
+    const res = await fetch(url + '/v1/health', { headers: { Authorization: 'Bearer ' + token } });
+    const body = await res.json().catch(() => null);
+    if (res.status === 200 && body) {
+      const q = body.quotaToday || {};
+      const missing = [!body.falKeyConfigured && 'the fal key'].filter(Boolean);
+      $('healthMsg').textContent = `Worker reached and token accepted. Calls used today: ${q.used}/${q.limit}.` +
+        (missing.length ? ` Not set up on the Worker yet: ${missing.join(', ')}.` : '') + ' (This test never calls fal.)';
+    } else if (res.status === 401) {
+      $('healthMsg').textContent = 'Worker reached, but the access token is wrong.';
+    } else {
+      $('healthMsg').textContent = `Unexpected reply (HTTP ${res.status}).`;
+    }
+  } catch (e) {
+    $('healthMsg').textContent = 'Could not reach the Worker. Check the URL, and that this page’s address is in the Worker’s ALLOWED_ORIGINS.';
+  }
+});
+
+// ---------- 面板 ----------
+const rows = {};
+for (const l of LABELS) {
+  const row = document.createElement('button');
+  row.className = 'row';
+  row.innerHTML = `<span class="name">${l.name}<em>${l.en}</em></span><span class="track"><span class="fill"></span></span><span class="pct">0</span>`;
+  row.addEventListener('click', () =>
+    showCaption(`<div class="q">${l.name} · ${l.en}<br>${l.q}</div><small>${l.zh}</small>`, 6000));
+  $('labels').appendChild(row);
+  rows[l.id] = row;
+}
+function syncPanelHeight() {
+  document.documentElement.style.setProperty('--panel-h', panel.offsetHeight + 'px');
+}
+// 面板兩種狀態：default（三個標籤）⇄ open（十個小條）。沒有「只剩按鈕」這一種。
+let panelState = 'default';
+const PANEL_STATES = ['default', 'open'];
+function setPanelState(s) {
+  panelState = s;
+  panel.classList.toggle('open', s === 'open');
+  render(usedNow);
+  syncPanelHeight();
+}
+// 點把手：三個 ⇄ 十個
+$('handle').addEventListener('click', () => setPanelState(panelState === 'default' ? 'open' : 'default'));
+// 在面板上往上滑 = 十個，往下滑 = 三個
+let swipeY = null;
+panel.addEventListener('touchstart', e => { swipeY = e.touches[0].clientY; }, { passive: true });
+panel.addEventListener('touchend', e => {
+  if (swipeY == null) return;
+  const dy = e.changedTouches[0].clientY - swipeY;
+  swipeY = null;
+  if (Math.abs(dy) < 36) return; // 太短當作點擊，不處理
+  const i = PANEL_STATES.indexOf(panelState) + (dy < 0 ? 1 : -1);
+  setPanelState(PANEL_STATES[Math.max(0, Math.min(PANEL_STATES.length - 1, i))]);
+});
+
+function showCaption(html, ms) {
+  const c = $('caption');
+  c.innerHTML = html;
+  c.classList.add('on');
+  clearTimeout(captionTimer);
+  if (ms) captionTimer = setTimeout(() => c.classList.remove('on'), ms);
+}
+
+// ---------- 來源：相機或示範照片 ----------
+async function startCamera() {
+  if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    return showError('The camera only works on an HTTPS or localhost address. Open the right address, or upload a photo.');
+  }
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+      audio: false,
+    });
+  } catch (e) {
+    return showError(e.name === 'NotAllowedError'
+      ? 'Camera access was denied. Allow this site to use the camera in your browser settings, then try again.'
+      : 'No usable camera was found.');
+  }
+  video.srcObject = stream;
+  video.style.display = 'block';
+  still.style.display = 'none';
+  await video.play().catch(() => {});
+  source = video;
+  enterLens();
+}
+
+// 用自己的照片：從相簿選一張，之後和相機畫面走同一條流程
+function startUpload(file) {
+  if (!file) return;
+  stopCamera();
+  if (still.dataset.blob) URL.revokeObjectURL(still.dataset.blob);
+  const url = URL.createObjectURL(file);
+  still.dataset.blob = url;
+  still.onload = () => {
+    video.style.display = 'none';
+    still.style.display = 'block';
+    source = still;
+    enterLens();
+  };
+  still.onerror = () => showError('That file could not be opened as a photo. Try a JPG or PNG.');
+  still.src = url;
+}
+
+function stopCamera() {
+  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+}
+
+function sourceSize() {
+  return source === video
+    ? [video.videoWidth, video.videoHeight]
+    : [still.naturalWidth, still.naturalHeight];
+}
+
+// ---------- 偵測層（MediaPipe，模型在手機上跑，不呼叫 API 也不花錢） ----------
+// 生物（人、鳥、貓、狗、羊、牛、馬）：輪廓發亮 + 很淡的框 + 一個小字。
+// 其他物體：只有很淡的框 + 一個小字，不發亮。
+const eyes = (() => {
+  const BASE = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+  const SEG_MODEL = 'https://storage.googleapis.com/mediapipe-models/image_segmenter/deeplab_v3/float32/latest/deeplab_v3.tflite';
+  const DET_MODEL = 'https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/float16/latest/efficientdet_lite0.tflite';
+  const LIVING = new Set(['person', 'bird', 'cat', 'dog', 'sheep', 'cow', 'horse']); // 偵測器的 COCO 名稱
+  const LIVING_IDS = new Set([3, 8, 10, 12, 13, 15, 17]); // 切割模型的類別編號：bird cat cow dog horse person sheep
+  const glow = $('glow'), boxes = $('boxes'), btn = $('eyesBtn');
+  const gctx = glow.getContext('2d'), bctx = boxes.getContext('2d');
+  let enabled = true;
+  try { enabled = localStorage.getItem('surreallens_v6_eyes') !== '0'; } catch (e) {}
+  let seg = null, det = null, loading = null, failed = false, timer = 0, dets = [], doneFor = null;
+
+  btn.classList.toggle('on', enabled);
+
+  function load() {
+    if (loading) return loading;
+    btn.classList.add('loading');
+    loading = (async () => {
+      const vision = await import(`${BASE}/vision_bundle.mjs`);
+      const fileset = await vision.FilesetResolver.forVisionTasks(`${BASE}/wasm`);
+      const make = async (Cls, path, extra) => {
+        for (const delegate of ['GPU', 'CPU']) {
+          try {
+            return await Cls.createFromOptions(fileset, { baseOptions: { modelAssetPath: path, delegate }, runningMode: 'VIDEO', ...extra });
+          } catch (e) { if (delegate === 'CPU') throw e; }
+        }
+      };
+      seg = await make(vision.ImageSegmenter, SEG_MODEL, { outputCategoryMask: true, outputConfidenceMasks: false });
+      det = await make(vision.ObjectDetector, DET_MODEL, { scoreThreshold: 0.3, maxResults: 15 });
+    })().catch(e => { failed = true; console.warn('detector failed', e); }).finally(() => btn.classList.remove('loading'));
+    return loading;
+  }
+
+  const active = () => enabled && !failed && mode === 'real' && source && $('lens').classList.contains('on');
+  function layers(on) { glow.classList.toggle('on', on); boxes.classList.toggle('on', on); }
+
+  function drawBoxes() {
+    const lens = $('stage'), cw = lens.clientWidth, ch = lens.clientHeight;
+    if (!cw || !ch) return;
+    const dpr = Math.min(devicePixelRatio || 1, 2, 4096 / Math.max(cw, ch)); // 直式照片的舞台很高，畫布不要超過 4096 px
+    if (boxes.width !== Math.round(cw * dpr) || boxes.height !== Math.round(ch * dpr)) {
+      boxes.width = Math.round(cw * dpr); boxes.height = Math.round(ch * dpr);
+    }
+    bctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    bctx.clearRect(0, 0, cw, ch);
+    const [sw, sh] = sourceSize();
+    if (!sw) return;
+    const s = Math.max(cw / sw, ch / sh), ox = (cw - sw * s) / 2, oy = (ch - sh * s) / 2;
+    bctx.lineWidth = 1;
+    bctx.font = '10px -apple-system, "Noto Sans TC", sans-serif';
+    bctx.textBaseline = 'alphabetic';
+    for (const d of dets) {
+      const x = ox + d.box.originX * s, y = oy + d.box.originY * s, w = d.box.width * s, h = d.box.height * s;
+      bctx.strokeStyle = 'rgba(255,255,255,.34)';
+      bctx.strokeRect(x, y, w, h);
+      bctx.fillStyle = 'rgba(255,255,255,.8)';
+      bctx.shadowColor = 'rgba(0,0,0,.45)'; bctx.shadowBlur = 2;
+      bctx.fillText(d.name, x + 3, y > 13 ? y - 4 : y + 12);
+      bctx.shadowBlur = 0;
+    }
+  }
+
+  // 先由偵測器找出生物的框，再把每個框裁出來單獨切輪廓：
+  // 整張圖一次切，遠處或偏暗的人常被漏掉；裁小圖之後就切得到。
+  // 裁圖裡只有被分成「生物」類別的像素才發亮；桌子、椅子、杯子這些背景物件不算。
+  // （小圖裡人偶爾會被誤分成貓或狗，所以七種生物類別都接受。）
+  const crop = document.createElement('canvas'), cropCtx = crop.getContext('2d', { willReadFrequently: true });
+  const mask = document.createElement('canvas'), maskCtx = mask.getContext('2d');
+  let clock = 0;
+  const stamp = () => (clock = Math.max(clock + 1, Math.round(performance.now())));
+
+  function paintGlow(living, sw, sh) {
+    const gs = Math.min(1, 640 / Math.max(sw, sh));
+    const gw = Math.round(sw * gs), gh = Math.round(sh * gs);
+    if (glow.width !== gw || glow.height !== gh) { glow.width = gw; glow.height = gh; }
+    gctx.clearRect(0, 0, gw, gh);
+    for (const d of living.slice(0, 4)) {
+      const b = d.box, m = 0.1;
+      const x = Math.max(0, b.originX - b.width * m), y = Math.max(0, b.originY - b.height * m);
+      const w = Math.min(sw - x, b.width * (1 + 2 * m)), h = Math.min(sh - y, b.height * (1 + 2 * m));
+      if (w < 8 || h < 8) continue;
+      const cs = Math.min(1, 320 / Math.max(w, h));
+      crop.width = Math.max(1, Math.round(w * cs)); crop.height = Math.max(1, Math.round(h * cs));
+      cropCtx.drawImage(source, x, y, w, h, 0, 0, crop.width, crop.height);
+      seg.segmentForVideo(crop, stamp(), r => {
+        const cm = r.categoryMask;
+        if (!cm) return;
+        const data = cm.getAsUint8Array();
+        mask.width = cm.width; mask.height = cm.height;
+        const out = maskCtx.createImageData(cm.width, cm.height), px = out.data;
+        for (let i = 0, j = 0; i < data.length; i++, j += 4) {
+          px[j] = px[j + 1] = px[j + 2] = 255;
+          px[j + 3] = LIVING_IDS.has(data[i]) ? 255 : 0;
+        }
+        maskCtx.putImageData(out, 0, 0);
+        gctx.drawImage(mask, x * gs, y * gs, w * gs, h * gs);
+      });
+    }
+  }
+
+  // 偵測器會先把整張圖縮成很小再找東西，遠處的人縮完只剩幾個像素。
+  // 所以除了整張圖，也沿長邊切成前後兩塊（有重疊）各找一次，等於把遠處放大近一倍，最後合併重複的框。
+  const tcv = document.createElement('canvas'), tctx = tcv.getContext('2d', { willReadFrequently: true });
+  const iou = (a, b) => {
+    const x1 = Math.max(a.originX, b.originX), y1 = Math.max(a.originY, b.originY);
+    const x2 = Math.min(a.originX + a.width, b.originX + b.width), y2 = Math.min(a.originY + a.height, b.originY + b.height);
+    const i = Math.max(0, x2 - x1) * Math.max(0, y2 - y1);
+    return i / (a.width * a.height + b.width * b.height - i || 1);
+  };
+  function detectAll(sw, sh) {
+    const toDets = (r, ox, oy, k) => r.detections.map(d => ({
+      box: { originX: ox + d.boundingBox.originX * k, originY: oy + d.boundingBox.originY * k, width: d.boundingBox.width * k, height: d.boundingBox.height * k },
+      name: d.categories[0].categoryName, score: d.categories[0].score,
+    }));
+    let all = toDets(det.detectForVideo(source, stamp()), 0, 0, 1);
+    const wide = sw >= sh, long = wide ? sw : sh, short = wide ? sh : sw;
+    if (long / short >= 1.3) {
+      const len = Math.round(long * 0.58);
+      for (const off of [0, long - len]) {
+        const x = wide ? off : 0, y = wide ? 0 : off, w = wide ? len : sw, h = wide ? sh : len;
+        const k = Math.min(1, 640 / Math.max(w, h)); // 送進偵測器的小圖
+        tcv.width = Math.round(w * k); tcv.height = Math.round(h * k);
+        tctx.drawImage(source, x, y, w, h, 0, 0, tcv.width, tcv.height);
+        all = all.concat(toDets(det.detectForVideo(tcv, stamp()), x, y, 1 / k));
+      }
+    }
+    all.sort((a, b) => b.score - a.score);
+    const kept = [];
+    for (const d of all) if (!kept.some(k => k.name === d.name && iou(k.box, d.box) > 0.4)) kept.push(d);
+    return kept.slice(0, 20);
+  }
+
+  function tick() {
+    if (!active()) return layers(false);
+    if (!seg || !det) return;
+    const [sw, sh] = sourceSize();
+    if (!sw) return;
+    const key = source === still ? still.src : null;
+    layers(true);
+    if (key && doneFor === key) return; // 上傳的照片只需算一次
+    try {
+      dets = detectAll(sw, sh);
+      drawBoxes();
+      paintGlow(dets.filter(d => LIVING.has(d.name)), sw, sh);
+      if (key) doneFor = key;
+    } catch (e) { failed = true; layers(false); console.warn('detector stopped', e); }
+  }
+
+  btn.addEventListener('click', () => {
+    enabled = !enabled;
+    btn.classList.toggle('on', enabled);
+    try { localStorage.setItem('surreallens_v6_eyes', enabled ? '1' : '0'); } catch (e) {}
+    if (enabled) load(); else layers(false);
+  });
+  // 視窗或舞台大小改變時由 layoutStage() 呼叫
+  const redraw = () => { if (active() && dets.length) drawBoxes(); };
+
+  return {
+    redraw,
+    // 給存圖用：偵測框、生物輪廓遮罩、是否已算完（上傳的照片只算一次）
+    snapshot: () => ({
+      on: enabled && !failed,
+      done: !!source && source === still && doneFor === still.src,
+      dets, glow,
+    }),
+    // 目前偵測到的生物輪廓（白色、有透明度），等待動畫用它讓人保持完整
+    detections: () => dets,
+    // 偵測模型已載入、而且沒被關掉：這時「沒偵測到人」才是真的沒有人，而不是不知道
+    available: () => enabled && !failed && !!seg && !!det,
+    silhouette: () => (enabled && !failed && glow.width && glow.height ? glow : null),
+    start() {
+      if (enabled) load();
+      if (!timer) timer = setInterval(tick, 250);
+    },
+  };
+})();
+
+// ---------- 即時判讀（CLIP：手機上的小型看圖 AI，不呼叫 API） ----------
+// 十個標籤的文字描述已事先轉成向量，存在 clip_text.json（手機不用下載文字模型）。
+// 手機只下載看圖的那一半，把畫面轉成向量，和每個標籤「像」與「不像」的描述比較：
+// 越像描述，濃度越高；再乘上「這看起來像不像綠美圖那種建築」，所以餐廳、桌面、手都會偏低。
+// 校正值：用 333 張照片（原本的 120 張 + fb / ins / th 資料夾裡 213 張不重複的）算出每個標籤的平均 mu 與標準差 sd
+const CAL = {"chuantang":{"mu":0.83,"sd":1.502},"jietian":{"mu":0.739,"sd":1.348},"shawang":{"mu":2.014,"sd":1.612},"raoyou":{"mu":0.64,"sd":1.575},"zhanren":{"mu":0.957,"sd":1.554},"shaiguang":{"mu":1.757,"sd":1.519},"zizhan":{"mu":-0.068,"sd":2.088},"fangsheng":{"mu":-0.932,"sd":1.912},"liuren":{"mu":-1.443,"sd":1.187},"sanjia":{"mu":-0.27,"sd":1.17}};
+// 直接開檔案（file://）時瀏覽器不准 fetch 本機 json，所以另附同內容的 .js（window.XXX）當備援；放到網路上時照舊用 fetch。
+async function jsonOrEmbedded(file, key) {
+  try { return await (await fetch(file)).json(); } catch (e) { if (window[key]) return window[key]; throw e; }
+}
+const clip = (() => {
+  const TF = 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.0.2';
+  const MODEL = 'Xenova/clip-vit-base-patch32';
+  const SCALE = 100;
+  const Z_LOW = 0.1, Z_HIGH = 2.2; // 用 333 張照片試算：平均每張約 2 個標籤超過 40，第一名平均約 64、第二 44、第三 30
+  const LIFT_LO = 0.55, LIFT_HI = 0.72, Z_TOP = 1.3; // 用 333 張照片試算：沒有一張的第一名低於 30；平均每張約 2.6 個標籤超過 40
+  let T = null, proc = null, vis = null, text = null, loading = null, failed = false, ready = false;
+  let pct = 0, running = false, timer = 0, doneFor = null, out = null, gate = 0;
+  const cv = document.createElement('canvas'); cv.width = cv.height = 224;
+  const cctx = cv.getContext('2d', { willReadFrequently: true });
+
+  const setBadge = () => { if (mode === 'real') $('badge').textContent = idleBadge(); };
+  const dot = (a, b) => { let s = 0; for (let i = 0; i < a.length; i++) s += a[i] * b[i]; return s; };
+  const norm = v => { const n = Math.hypot(...v); return v.map(x => x / n); };
+
+  // 大家拍的綠美圖照片（集體觀看）的向量，clip_refs.json：n 張、每張 dim 維，int16 量化後轉 base64。
+  // 拿來算「這一格有多像大家拍過的照片」，只用來調整數字的大小，不擋任何東西。檔案不見就當作沒有這項。
+  let refs = null;
+  async function loadRefs() {
+    try {
+      const j = await jsonOrEmbedded('clip_refs.json', 'CLIP_REFS');
+      const bin = atob(j.data), bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const q = new Int16Array(bytes.buffer, 0, bytes.length >> 1);
+      const f = new Float32Array(q.length);
+      for (let i = 0; i < q.length; i++) f[i] = q[i] / j.scale;
+      return { n: j.n, dim: j.dim, f, lo: j.lo, hi: j.hi, floor: j.floor, k: j.k || 5 };
+    } catch (e) { console.warn('clip_refs.json not available; similarity factor off', e); return null; }
+  }
+  // 與每張參考照片的相似度，取最像的 k 張的平均（越高 = 越像大家拍過的照片）
+  function typicality(emb, skip) {
+    if (!refs) return null;
+    const sims = [];
+    for (let r = 0; r < refs.n; r++) {
+      if (r === skip) continue;
+      let s = 0; const o = r * refs.dim;
+      for (let d = 0; d < refs.dim; d++) s += refs.f[o + d] * emb[d];
+      sims.push(s);
+    }
+    sims.sort((a, b) => b - a);
+    let t = 0; for (let i = 0; i < refs.k; i++) t += sims[i];
+    return t / refs.k;
+  }
+
+  function load() {
+    if (loading) return loading;
+    loading = (async () => {
+      text = await jsonOrEmbedded('clip_text.json', 'CLIP_TEXT');
+      refs = await loadRefs();
+      T = await import(TF);
+      T.env.allowLocalModels = false;
+      proc = await T.AutoProcessor.from_pretrained(MODEL);
+      vis = await T.CLIPVisionModelWithProjection.from_pretrained(MODEL, {
+        dtype: 'q8',
+        progress_callback: p => {
+          if (p.status === 'progress' && p.total) { pct = Math.round(p.loaded / p.total * 100); setBadge(); }
+        },
+      });
+      ready = true;
+    })().catch(e => { failed = true; console.warn('clip failed', e); }).finally(setBadge);
+    return loading;
+  }
+
+  // 把一張圖（或影片畫面）轉成：每個標籤「像描述減去不像描述」的差，加上「像綠美圖那類建築」的機率
+  async function measure(src) {
+    const sw = src.videoWidth || src.naturalWidth || src.width, sh = src.videoHeight || src.naturalHeight || src.height;
+    const s = Math.max(224 / sw, 224 / sh);
+    cctx.drawImage(src, (224 - sw * s) / 2, (224 - sh * s) / 2, sw * s, sh * s);
+    const inputs = await proc(T.RawImage.fromCanvas(cv));
+    const { image_embeds } = await vis(inputs);
+    const img = norm(Array.from(image_embeds.data));
+
+    const sims = [...text.gate.pos, ...text.gate.neg].map(v => SCALE * dot(img, v));
+    const mx = Math.max(...sims), ex = sims.map(x => Math.exp(x - mx)), tot = ex.reduce((a, b) => a + b, 0);
+    const g = ex.slice(0, text.gate.pos.length).reduce((a, b) => a + b, 0) / tot;
+    const diffs = LABELS.map(l => SCALE * (dot(img, text.labels[l.id].pos) - dot(img, text.labels[l.id].neg)));
+    return { g, diffs, emb: img, typ: typicality(img) };
+  }
+
+  // 濃度 = 這張圖在這個標籤上，比「大家拍的 120 張綠美圖」平均高出多少（常態分佈的百分位），
+  // 平均水準算 0，比九成的照片都更明顯才接近 100。再乘上「像不像綠美圖」。
+  const erf = x => { const t = 1 / (1 + .3275911 * Math.abs(x)); const y = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - .284496736) * t + .254829592) * t * Math.exp(-x * x); return x >= 0 ? y : -y; };
+  const cdf = z => .5 * (1 + erf(z / Math.SQRT2));
+  function score(m) {
+    // 把握度：這一格有多像「大家拍過的 333 張綠美圖照片」（最像的 5 張的平均相似度，0–1）。
+    // 只用來調整數字大小，不擋任何東西；拍牆角、椅子局部也像其中某幾張，所以不會被擋掉。
+    // 門檻（lo / hi / floor）寫在 clip_refs.json。
+    let factor = 1;
+    if (refs && m.typ != null) {
+      factor = refs.floor + (1 - refs.floor) * Math.max(0, Math.min(1, (m.typ - refs.lo) / (refs.hi - refs.lo)));
+    }
+    m.factor = factor;
+    // 每個標籤比「大家照片的平均」高出幾個標準差（z）
+    const zs = LABELS.map((l, i) => {
+      const c = CAL[l.id];
+      return c ? (m.diffs[i] - c.mu) / c.sd : m.diffs[i];
+    });
+    // 這張如果真的很像大家拍過的綠美圖照片，卻沒有任何標籤特別突出（例如一張很暗、光影很強的走廊），
+    // 就把「整張照片的所有標籤」一起往上抬，讓最高的那個至少到 Z_TOP；排名和彼此的差距不變。
+    // 不像大家拍過的照片（typ 低）就抬得很少或不抬，所以咖啡店、手不會被硬抬成高分。
+    const w = (refs && m.typ != null) ? Math.max(0, Math.min(1, (m.typ - LIFT_LO) / (LIFT_HI - LIFT_LO))) : 1;
+    const lift = Math.max(0, Z_TOP * w - Math.max(...zs));
+    m.lift = lift;
+    return zs.map(z => Math.max(0, Math.min(1, (z + lift - Z_LOW) / (Z_HIGH - Z_LOW))) * factor);
+  }
+
+  async function run() {
+    const m = await measure(source);
+    gate = m.g;
+    out = score(m);
+  }
+
+  function tick() {
+    if (!ready || running || busy || mode !== 'real' || !source || !$('lens').classList.contains('on')) return;
+    const key = source === still ? still.src : null;
+    if (key && doneFor === key) return; // 上傳的照片只需算一次
+    running = true;
+    run().then(() => { if (key) doneFor = key; })
+      .catch(e => { failed = true; out = null; console.warn('clip stopped', e); setBadge(); })
+      .finally(() => { running = false; });
+  }
+
+  // 量一張指定的圖（按下 Heterotopia 時那一格）。回傳 { 標籤id: 0–100 }；模型沒準備好就回傳 null。
+  // 會等目前正在跑的即時判讀結束，兩邊不會搶同一塊畫布。
+  async function scoreImage(src) {
+    if (!ready || failed) return null;
+    while (running) await new Promise(r => setTimeout(r, 40));
+    running = true;
+    try {
+      const sc = score(await measure(src));
+      const out100 = {};
+      LABELS.forEach((l, i) => { out100[l.id] = Math.round(sc[i] * 100); });
+      return out100;
+    } finally { running = false; }
+  }
+
+  return {
+    scoreImage,
+    doneFor: () => doneFor,
+    start() { load(); if (!timer) timer = setInterval(tick, 900); },
+    targets: () => (ready && !failed ? out : null),
+    state: () => (failed ? 'failed' : ready ? 'ready' : 'loading'),
+    progress: () => pct,
+    gate: () => gate,
+    measure,
+    typicality,
+  };
+})();
+
+function idleBadge() {
+  const s = clip.state();
+  if (s === 'ready') return '';           // 正常時不顯示任何字
+  if (s === 'failed') return 'Basic mode'; // 小型 AI 載入失敗，改用粗略判斷
+  return clip.progress() ? `Waking up… ${clip.progress()}%` : 'Waking up…';
+}
+
+// 從首頁進入鏡頭：首頁往前放大、被白光吞沒，鏡頭再從白光裡輕輕縮回原位
+function enterLens() {
+  eyes.start();
+  clip.start();
+  const from = document.querySelector('.screen.on');
+  const flash = $('flash'), lens = $('lens');
+  const fancy = from && from.id !== 'lens' && !matchMedia('(prefers-reduced-motion: reduce)').matches && flash.animate;
+  const finish = () => { show('lens'); resetAnalysis(); setReality(); layoutStage(); startAnalysis(); };
+  if (!fancy) return finish();
+  const opts = { fill: 'forwards', easing: 'cubic-bezier(.4,0,.2,1)' };
+  from.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.22)' }], { duration: 420, ...opts });
+  flash.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 420, ...opts }).onfinish = () => {
+    finish();
+    from.getAnimations().forEach(a => a.cancel());
+    lens.animate([{ transform: 'scale(1.08)' }, { transform: 'scale(1)' }], { duration: 800, easing: 'cubic-bezier(.2,.7,.2,1)' });
+    flash.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 800, fill: 'forwards', easing: 'ease-out' })
+      .onfinish = () => flash.getAnimations().forEach(a => a.cancel());
+  };
+}
+
+$('startBtn').addEventListener('click', startCamera);
+$('retryBtn').addEventListener('click', startCamera);
+$('demoBtn').addEventListener('click', () => $('photoInput').click());
+$('errorDemoBtn').addEventListener('click', () => $('photoInput').click());
+$('photoInput').addEventListener('change', e => { startUpload(e.target.files[0]); e.target.value = ''; });
+
+// ---------- 即時濃度 ----------
+// 由上面的 CLIP 判讀；只有 CLIP 失敗時才用亮度、對比、邊緣等粗略特徵當備用。
+// 按下 Heterotopia 後，才換成 Gemini 依判讀依據打出的分數。
+const probe = document.createElement('canvas');
+probe.width = 32; probe.height = 24;
+const pctx = probe.getContext('2d', { willReadFrequently: true });
+const values = LABELS.map(() => 0);
+
+function sampleFeatures() {
+  pctx.drawImage(source, 0, 0, 32, 24);
+  const d = pctx.getImageData(0, 0, 32, 24).data;
+  const n = 32 * 24, lum = new Float32Array(n);
+  let sum = 0, sum2 = 0, top = 0, green = 0, sat = 0, edges = 0;
+  for (let i = 0; i < n; i++) {
+    const r = d[i * 4], g = d[i * 4 + 1], b = d[i * 4 + 2];
+    const l = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+    lum[i] = l; sum += l; sum2 += l * l;
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+    sat += mx ? (mx - mn) / mx : 0;
+    if (g > r * 1.08 && g > b * 1.08) green++;
+    if (i < 32 * 8) top += l;
+  }
+  for (let y = 0; y < 24; y++)
+    for (let x = 1; x < 32; x++) edges += Math.abs(lum[y * 32 + x] - lum[y * 32 + x - 1]);
+  const mean = sum / n;
+  return {
+    mean, contrast: Math.sqrt(Math.max(0, sum2 / n - mean * mean)),
+    top: top / (32 * 8), green: green / n, sat: sat / n, edges: edges / (24 * 31),
+  };
+}
+
+function heuristics(f) {
+  const c = v => Math.max(0, Math.min(1, v));
+  return {
+    chuantang: c(f.top * 0.6 + f.green * 1.2),
+    jietian:   c((f.top - 0.55) * 2.2),
+    shawang:   c(f.edges * 4 * (1 - f.sat)),
+    raoyou:    c(f.edges * 3),
+    zhanren:   c(f.contrast * 1.6),
+    shaiguang: c(f.contrast * 3.5 * f.mean),
+    zizhan:    c((1 - f.edges * 4) * 0.8),
+    fangsheng: c(f.sat * 1.4),
+    liuren:    c((1 - f.contrast * 2) * 0.7),
+    sanjia:    c(f.edges * 5 * f.sat),
+  };
+}
+
+function ranked() {
+  return LABELS.map((l, i) => ({ ...l, v: values[i] })).sort((a, b) => b.v - a.v);
+}
+
+function analyse() {
+  const [w] = sourceSize();
+  if (!w || mode !== 'real') return;
+  // 優先用 CLIP 的判讀；模型還在下載時濃度先停在 0（不顯示假數字）；
+  // 模型失敗時才退回粗略的畫面特徵（沒有隨機飄動，靜止時數字不會跳）。
+  const t = clip.targets();
+  let h = null;
+  if (!t && clip.state() === 'failed') h = heuristics(sampleFeatures());
+  LABELS.forEach((l, i) => {
+    const target = t ? t[i] : h ? h[l.id] : 0;
+    values[i] += (target - values[i]) * 0.2;
+  });
+  render();
+}
+
+let usedNow = [];
+function render(usedIds) {
+  // 預設只顯示目前最高的三個（而且要有一點濃度）；往上滑或點把手，展開成十個小條。
+  // 左右順序固定照標籤順序，數字起伏時不會互相換位。送去畫圖的永遠只有被選上的前幾名，跟顯示幾個無關。
+  usedNow = usedIds || [];
+  const all = panelState === 'open';
+  const order = ranked();
+  const top3 = new Set(order.slice(0, 3).filter(x => Math.round(x.v * 100) >= 1).map(x => x.id));
+  const used = new Set(usedNow);
+  LABELS.forEach((l, i) => {
+    const pct = Math.round(values[i] * 100);
+    const row = rows[l.id];
+    row.hidden = all ? false : !top3.has(l.id);
+    row.querySelector('.fill').style.width = pct + '%';
+    row.querySelector('.pct').textContent = pct;
+    row.classList.toggle('top', top3.has(l.id));
+    row.classList.toggle('used', used.has(l.id));
+  });
+  $('labels').classList.toggle('none', top3.size === 0 && !all);
+}
+
+function startAnalysis() {
+  clearInterval(analysisTimer);
+  analysisTimer = setInterval(analyse, 150);
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) clearInterval(analysisTimer);
+  else if (source) startAnalysis();
+});
+
+// ---------- 等待：凍結畫面，安靜地變淡，直到圖出現 ----------
+const sctx = surreal.getContext('2d');
+
+function drawCover(ctx, src, sw, sh, w, h) {
+  const s = Math.max(w / sw, h / sh), dw = sw * s, dh = sh * s;
+  ctx.drawImage(src, (w - dw) / 2, (h - dh) / 2, dw, dh);
+}
+
+// 目前視窗看得到的那一段，換算成 surreal 畫布的 y 範圍（沒有捲動時就是整張）
+function visibleBand(h) {
+  const sc = $('scroller'), st = $('stage');
+  if (!sc.classList.contains('scroll') || !st.clientHeight) return [0, h];
+  const k = h / st.clientHeight;
+  return [Math.max(0, sc.scrollTop * k), Math.min(h, (sc.scrollTop + sc.clientHeight) * k)];
+}
+
+function freezeFrame() {
+  const [sw, sh] = sourceSize();
+  // 用較低的解析度算動畫，手機比較不吃力
+  // V9：照片層放在 #stage 裡，直式照片時舞台比視窗高，所以用舞台的比例，不是視窗的
+  const stg = $('stage'), stW = stg.clientWidth || innerWidth, stH = stg.clientHeight || innerHeight;
+  surreal.width = Math.min(720, Math.round(stW * Math.min(window.devicePixelRatio || 1, 2)));
+  surreal.height = Math.round(surreal.width * stH / stW);
+  drawCover(sctx, source, sw, sh, surreal.width, surreal.height);
+  surreal.classList.add('on');
+  $('badge').textContent = 'Painting…';
+  $('badge').classList.add('waiting');
+  wait.start();
+}
+
+function unfreeze() {
+  wait.cancel();
+  surreal.classList.remove('on');
+  $('badge').classList.remove('waiting');
+  $('badge').textContent = idleBadge(); // 不要讓「Painting…」停在畫面上
+}
+
+// 等待時：凍結的照片被切成大小不一的方塊，方塊一格一格錯位、又回到原位（有節奏、不連續）。
+// 被挪開的地方用旁邊那一列像素拉長補上，所以只用到照片自己的顏色。
+// 人和動物（偵測層的輪廓）保持完整，只有背景在錯位。
+// 結果出現時：新圖由一條條橫線掃過來，像被風吹開。
+const wait = (() => {
+  const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const STEP_MS = 140, MAX_BLOCKS = 44, REVEAL_MS = 900;
+  let base = null, people = null, raf = 0, blocks = [], stopping = false, onSettled = null, token = 0;
+
+  const make = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+
+  // V9：絲線更細更密。大多數是又扁又長的細條（2–15 px 高），錯位後被拉出的就是一條條細絲；
+  // 偶爾（約 1/8）才有舊的大方塊，讓節奏不要全是細線。細絲全部來自方塊錯位本身，沒有另外加的條。
+  function newBlock(w, h) {
+    const chunky = Math.random() < .125;
+    const dir = Math.random() < .5 ? -1 : 1;
+    let bw, bh, dx, dy;
+    if (chunky) {
+      const sizes = [w * .04, w * .07, w * .11, w * .16];
+      bw = Math.max(6, Math.round(sizes[Math.random() * 4 | 0] * (.8 + Math.random() * .8)));
+      bh = Math.max(6, Math.round(bw * (.5 + Math.random() * 1.2)));
+      dx = Math.round(dir * bw * (.6 + Math.random() * 2));
+      dy = Math.random() < .35 ? Math.round((Math.random() - .5) * bh) : 0;
+    } else {
+      bw = Math.round(w * (.08 + Math.random() * .34));
+      bh = Math.max(2, Math.round(1.5 + Math.random() * Math.random() * 14));
+      dx = Math.round(dir * bw * (.25 + Math.random() * 1.1));
+      dy = 0;
+    }
+    // 直式照片整張很高：只出現在目前看得到的那一段，不然大半在畫面外
+    const [y0, y1] = visibleBand(h);
+    return {
+      x: Math.round(Math.random() * (w - bw)), y: Math.round(y0 + Math.random() * Math.max(0, y1 - y0 - bh)), w: bw, h: bh, dx, dy,
+      life: 3 + (Math.random() * 6 | 0),
+    };
+  }
+
+  function render() {
+    sctx.drawImage(base, 0, 0);
+    for (const b of blocks) sctx.drawImage(base, Math.max(0, b.x - 1), b.y, 1, b.h, b.x, b.y, b.w, b.h);
+    for (const b of blocks) sctx.drawImage(base, b.x, b.y, b.w, b.h, b.x + b.dx, b.y + b.dy, b.w, b.h);
+    if (people) sctx.drawImage(people, 0, 0);
+  }
+
+  function step() {
+    blocks = blocks.filter(b => --b.life > 0);
+    if (!stopping) {
+      for (let n = 3 + (Math.random() * 4 | 0); n > 0 && blocks.length < MAX_BLOCKS; n--) blocks.push(newBlock(surreal.width, surreal.height));
+    } else if (!blocks.length) {
+      render();
+      const done = onSettled; cancel();
+      if (done) done();
+      return;
+    }
+    render();
+  }
+
+  function start() {
+    cancel();
+    const w = surreal.width, h = surreal.height;
+    base = make(w, h); base.getContext('2d').drawImage(surreal, 0, 0);
+    people = null;
+    const sil = eyes.silhouette();
+    if (sil) {
+      const [sw, sh] = sourceSize(), s = Math.max(w / sw, h / sh);
+      people = make(w, h);
+      const pc = people.getContext('2d');
+      pc.drawImage(base, 0, 0);
+      pc.globalCompositeOperation = 'destination-in';
+      pc.drawImage(sil, (w - sw * s) / 2, (h - sh * s) / 2, sw * s, sh * s);
+    }
+    blocks = []; stopping = false;
+    if (REDUCED) return;
+    const my = ++token;
+    let last = 0;
+    const loop = t => {
+      if (my !== token) return;
+      if (t - last >= STEP_MS) { last = t; step(); }
+      raf = requestAnimationFrame(loop);
+    };
+    raf = requestAnimationFrame(loop);
+  }
+
+  function cancel() {
+    token++;
+    cancelAnimationFrame(raf); raf = 0;
+    onSettled = null;
+  }
+
+  // 出錯或沒有結果時：不再新增方塊，等現有的都回到原位再收尾，畫面不會停在破碎狀態
+  function settle() {
+    stopping = true;
+    return new Promise(res => {
+      if (!raf || !blocks.length) { cancel(); sctx.drawImage(base || surreal, 0, 0); res(); }
+      else onSettled = res;
+    });
+  }
+
+  // 新圖由橫線掃出來；回傳 true 表示動畫完整跑完（中途被取消則回傳 false）
+  function reveal(img) {
+    return new Promise(res => {
+      if (REDUCED || !base) { cancel(); res(true); return; }
+      cancel();
+      const my = ++token, w = surreal.width, h = surreal.height;
+      const old = make(w, h); old.getContext('2d').drawImage(surreal, 0, 0);
+      const fresh = make(w, h);
+      drawCover(fresh.getContext('2d'), img, img.naturalWidth, img.naturalHeight, w, h);
+      const bh = Math.max(3, Math.round(h / 90)), n = Math.ceil(h / bh);
+      const bands = Array.from({ length: n }, () => ({ delay: Math.random() * .45, tail: w * (.12 + Math.random() * .25) }));
+      const t0 = performance.now();
+      const frame = t => {
+        if (my !== token) { res(false); return; }
+        const p = Math.min(1, (t - t0) / REVEAL_MS);
+        sctx.drawImage(old, 0, 0);
+        for (let i = 0; i < n; i++) {
+          const q = Math.max(0, Math.min(1, (p - bands[i].delay) / .55));
+          if (q <= 0) continue;
+          const y = i * bh, e = 1 - Math.pow(1 - q, 3), edge = Math.round(e * w);
+          if (q >= 1) { sctx.drawImage(fresh, 0, y, w, bh, 0, y, w, bh); continue; }
+          if (edge > 0) sctx.drawImage(fresh, 0, y, edge, bh, 0, y, edge, bh);
+          const tail = Math.min(bands[i].tail * (1 - q), w - edge);
+          if (edge > 0 && tail > 1) sctx.drawImage(fresh, edge - 1, y, 1, bh, edge, y, tail, bh);
+        }
+        if (p >= 1) { sctx.drawImage(fresh, 0, 0); res(true); return; }
+        raf = requestAnimationFrame(frame);
+      };
+      raf = requestAnimationFrame(frame);
+    });
+  }
+
+  return { start, cancel, settle, reveal };
+})();
+
+// ---------- 錄影 ----------
+// 點 ● 開始錄：先錄即時鏡頭，按下 Heterotopia 後接著錄凍結的照片、方塊錯位、新圖掃出來，
+// 結果圖出現後再停 2 秒自動結束。錄的是一張畫布（不是螢幕），所以不會有面板、標籤名字和偵測框。
+// 沒有聲音（你說過不收麥克風）。瀏覽器不支援時，整顆按鈕不會出現。
+const rec = (() => {
+  const btn = $('recBtn'), pill = $('saveVideo');
+  const supported = typeof MediaRecorder !== 'undefined' && !!HTMLCanvasElement.prototype.captureStream;
+  const none = { start() {}, stop() {}, discard() {}, afterResult() {}, active: () => false };
+  if (!supported) { btn.hidden = true; return none; }
+
+  const FPS = 24, WIDTH = 540, HOLD_MS = 2000;
+  let cv = null, cctx = null, mr = null, chunks = [], raf = 0, last = 0, active = false, keep = true, holdTimer = 0;
+  let mime = '', blobUrl = null, savedBlob = null;
+
+  const pickMime = () => ['video/mp4;codecs=avc1.42E01E', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm']
+    .find(m => MediaRecorder.isTypeSupported(m)) || '';
+
+  // 錄影用的畫面：結果圖出現後用結果圖；等待和轉場時用 surreal 畫布；平常用即時鏡頭（或上傳的照片）
+  function frame(t) {
+    if (!active) return;
+    raf = requestAnimationFrame(frame);
+    if (t - last < 1000 / FPS) return;
+    last = t;
+    const W = cv.width, H = cv.height;
+    cctx.fillStyle = '#fff'; cctx.fillRect(0, 0, W, H);
+    if (result.classList.contains('on') && result.naturalWidth) drawCover(cctx, result, result.naturalWidth, result.naturalHeight, W, H);
+    else if (surreal.classList.contains('on')) drawCover(cctx, surreal, surreal.width, surreal.height, W, H);
+    else if (source) { const [sw, sh] = sourceSize(); if (sw) drawCover(cctx, source, sw, sh, W, H); }
+  }
+
+  function start() {
+    if (active || !source) return;
+    hidePill();
+    cv = document.createElement('canvas');
+    cv.width = WIDTH; cv.height = Math.round(WIDTH * innerHeight / innerWidth / 2) * 2;
+    cctx = cv.getContext('2d');
+    mime = pickMime();
+    try {
+      mr = new MediaRecorder(cv.captureStream(FPS), mime ? { mimeType: mime, videoBitsPerSecond: 2500000 } : undefined);
+    } catch (e) { showCaption('<div class="q err">This browser can’t record video.</div>', 4000); return; }
+    chunks = []; keep = true;
+    mr.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+    mr.onstop = onStopped;
+    active = true; last = 0;
+    frame(performance.now());
+    mr.start(500);
+    btn.classList.add('on');
+  }
+
+  function stop(save = true) {
+    clearTimeout(holdTimer);
+    if (!active) return;
+    keep = save;
+    active = false;
+    cancelAnimationFrame(raf);
+    btn.classList.remove('on');
+    try { mr.stop(); } catch (e) { onStopped(); }
+  }
+
+  function onStopped() {
+    const type = (mime || 'video/webm').split(';')[0];
+    const blob = new Blob(chunks, { type });
+    chunks = []; mr = null;
+    if (!keep || blob.size < 4000) return;
+    savedBlob = blob;
+    pill.hidden = false;
+    galleryAddVideo(blob);   // V9：錄好的影片自動存進 Gallery
+  }
+
+  // 結果出現（或失敗、沒有東西可畫）之後多錄一下再停
+  function afterResult(ms) {
+    if (!active) return;
+    clearTimeout(holdTimer);
+    holdTimer = setTimeout(() => stop(true), ms == null ? HOLD_MS : ms);
+  }
+
+  function hidePill() {
+    pill.hidden = true;
+    savedBlob = null;
+    if (blobUrl) { URL.revokeObjectURL(blobUrl); blobUrl = null; }
+  }
+
+  // ---- 電腦版：記住一個資料夾（例如 D:\115claude\其他\video），之後「Save video」直接存進去 ----
+  // 網頁不能自己指定路徑，只能請你在第一次選一下資料夾；選過就記在這台電腦的瀏覽器裡。
+  // 只有電腦版的 Chrome / Edge 有這個功能；手機和 Safari / Firefox 照舊走分享選單或一般下載。
+  const folderOk = 'showDirectoryPicker' in window && !matchMedia('(pointer: coarse)').matches;
+  let dirHandle = null;
+  const prefs = (mode, value) => new Promise(resolve => {
+    try {
+      const open = indexedDB.open('surreallens_v6_prefs', 1);
+      open.onupgradeneeded = () => open.result.createObjectStore('kv');
+      open.onerror = () => resolve(null);
+      open.onsuccess = () => {
+        try {
+          const tx = open.result.transaction('kv', mode === 'put' ? 'readwrite' : 'readonly');
+          const store = tx.objectStore('kv');
+          const req = mode === 'put' ? store.put(value, 'videoDir') : store.get('videoDir');
+          req.onsuccess = () => resolve(req.result || null);
+          req.onerror = () => resolve(null);
+        } catch (e) { resolve(null); }
+      };
+    } catch (e) { resolve(null); }
+  });
+  async function chooseFolder() {
+    dirHandle = await window.showDirectoryPicker({ id: 'surreallens-video', mode: 'readwrite' });
+    await prefs('put', dirHandle); // 存不進去也沒關係，這次照樣能用
+    return dirHandle;
+  }
+  async function usableFolder(ask) {
+    if (!dirHandle) dirHandle = await prefs('get');
+    if (dirHandle) {
+      try {
+        let perm = await dirHandle.queryPermission({ mode: 'readwrite' });
+        if (perm !== 'granted') perm = await dirHandle.requestPermission({ mode: 'readwrite' });
+        if (perm === 'granted') return dirHandle;
+      } catch (e) { dirHandle = null; } // 資料夾被刪掉或搬走了
+    }
+    return ask ? chooseFolder() : null;
+  }
+  async function saveToFolder(blob, name) {
+    const dir = await usableFolder(true);
+    const fh = await dir.getFileHandle(name, { create: true });
+    const w = await fh.createWritable();
+    await w.write(blob);
+    await w.close();
+    toast(`Saved to “${dir.name}”: ${name}`);
+  }
+
+  async function save() {
+    if (!savedBlob) return;
+    const ext = savedBlob.type.includes('mp4') ? 'mp4' : 'webm';
+    const name = `surreallens-${new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '')}.${ext}`;
+    const file = new File([savedBlob], name, { type: savedBlob.type });
+    if (folderOk) {
+      try { await saveToFolder(savedBlob, name); return; }
+      catch (e) { if (e && e.name === 'AbortError') return; } // 沒選資料夾就取消；其他錯誤改走一般下載
+    }
+    try {
+      if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file] }); return; }
+    } catch (e) { if (e && e.name === 'AbortError') return; }
+    // 不能用分享選單時：直接下載
+    if (blobUrl) URL.revokeObjectURL(blobUrl);
+    blobUrl = URL.createObjectURL(savedBlob);
+    const a = document.createElement('a');
+    a.href = blobUrl; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+  }
+
+  if (!folderOk) $('folderBtn').hidden = true;
+  $('folderBtn').addEventListener('click', async () => {
+    try { const d = await chooseFolder(); toast(`Videos will be saved to “${d.name}”.`); } catch (e) {}
+  });
+  btn.addEventListener('click', () => (active ? stop(true) : start()));
+  $('saveVideoBtn').addEventListener('click', save);
+  $('closeVideoBtn').addEventListener('click', hidePill);
+
+  return { start, stop, afterResult, discard() { stop(false); hidePill(); }, active: () => active, blob: () => savedBlob };
+})();
+
+// ---------- Worker 呼叫 ----------
+// 每次按下 Heterotopia 只呼叫一次，畫一張圖。
+// 不自動重試：逾時代表「不知道 fal 有沒有處理」，不是「失敗」。
+async function callWorker(requestBody) {
+  const cfg = loadCfg();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  try {
+    const res = await fetch(cfg.url.replace(/\/+$/, '') + '/v1/dream', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + cfg.token },
+      body: JSON.stringify(requestBody),
+      signal: controller.signal,
+    });
+    const text = await res.text();
+    let body = null;
+    try { body = JSON.parse(text); } catch (e) {}
+    if (!res.ok) throw new Error(describeFailure(res.status, body, text));
+    return body;
+  } catch (e) {
+    if (e.name === 'AbortError') throw new Error('The request timed out. It may or may not have been processed, so it was not retried.');
+    if (e instanceof TypeError) throw new Error('Could not reach the Worker. Check your connection, and that this page’s address is in the Worker’s ALLOWED_ORIGINS.');
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function describeFailure(status, body, text) {
+  const slug = body && body.error && (typeof body.error === 'string' ? body.error : body.error.message);
+  if (status === 401) return 'The access token was rejected. Go back to the first page and check it in ⚙.';
+  if (slug === 'daily_quota_reached') return 'Today’s Worker quota is used up.';
+  if (status === 429) return 'Too many requests right now. Wait a minute and try again.';
+  if (status === 413) return 'The frame was too large to send.';
+  if (slug === 'fal_key_not_configured') return 'The Worker has no fal key yet. Set it with wrangler (see the setup notes).';
+  // V9：連 fal 回的原因（Worker 放在 detail）一起顯示，才知道是尺寸、額度還是別的問題
+  const detail = body && body.detail ? ' — ' + String(body.detail).slice(0, 220) : '';
+  return `The Worker or fal returned an error (HTTP ${status}): ${String(slug || text).slice(0, 160)}${detail}`;
+}
+
+function captureFrame(maxSide) {
+  const [sw, sh] = sourceSize();
+  const s = Math.min(1, maxSide / Math.max(sw, sh));
+  const c = document.createElement('canvas');
+  c.width = Math.round(sw * s); c.height = Math.round(sh * s);
+  c.getContext('2d').drawImage(source, 0, 0, c.width, c.height);
+  return { b64: c.toDataURL('image/jpeg', 0.85).split(',')[1], w: c.width, h: c.height };
+}
+
+// ---------- 夢境句子（草稿見 綠美圖_夢境句子.md） ----------
+// 畫圖用的 prompt 由程式自動組：基本句 + 前三名標籤各一句 + 畫面裡偵測到的東西。使用者不用輸入。
+// 每個標籤有 2–3 個變體，w 是「適合的情況」；d: true 是偵測層用不了時的預設。
+const BASE_SENTENCE = 'a dream of open borders, things distinct yet unbounded, exact and unfinished, surreal';
+
+const DREAMS = {
+  chuantang: [
+    { w: 'people', d: true, t: 'wind and visitors pass straight through one another, nothing marking where either began' },
+    { w: 'none', t: 'grass and light arriving uninvited, crossing a line that is not there' },
+    { w: 'none', t: 'wind and sunlight arrive long before any visitor' },
+  ],
+  jietian: [
+    { w: 'people', d: true, t: 'a private patch of weather borrowed from the sky, rain falling on one spot and wetting no one' },
+    { w: 'people', t: 'a small sun hung low among the people, borrowed from the sky for the afternoon' },
+    { w: 'any', t: 'clouds passing at the height of a hand' },
+  ],
+  shawang: [
+    { w: 'none', d: true, t: 'the far distance seen through a haze of fine thread, every outline drawn in light' },
+    { w: 'one', t: 'the distance looking back, its eyes turned toward the one who watches' },
+    { w: 'two+', t: 'people on both sides of a haze of fine thread regarding one another, outlines drawn in light' },
+  ],
+  raoyou: [
+    { w: 'any', d: true, t: 'a line of footsteps coiling upward without end into the open sky' },
+    { w: 'people', t: 'walkers circling and circling, arriving back where they began without recognizing it' },
+    { w: 'two+', t: 'the circling walkers become part of the view seen by others far away' },
+  ],
+  zhanren: [
+    { w: 'two+', d: true, t: 'people watching one another across an impossible depth, tiny as fish in clear water' },
+    { w: 'people', t: 'a watching presence in the air above, every person aware of being seen' },
+    { w: 'one', t: 'a crowd gathered above, looking down at a reader who has become an exhibit' },
+  ],
+  shaiguang: [
+    { w: 'any', d: true, t: 'light sifted into fine grains, gathering into small drifts' },
+    { w: 'none', t: 'shadows that look more like artworks than the light that made them' },
+    { w: 'people', t: 'light caught in a net, held for a moment above the people' },
+  ],
+  zizhan: [
+    { w: 'chair', t: 'an ordinary object swollen into a monumental sculpture, tiny people resting against it' },
+    { w: 'peopleNoChair', t: 'a lamp treated as a masterpiece, people photographing it from every side' },
+    { w: 'any', d: true, t: 'the whole scene treated as a single artwork that cannot be carried away' },
+  ],
+  fangsheng: [
+    { w: 'three+', t: 'sound frozen mid-air, a silent burst of light and smoke hanging above the crowd' },
+    { w: 'two-', t: 'a hush so deep that every footstep leaves a visible ripple in the air' },
+    { w: 'any', d: true, t: 'a distant crowd heard but never seen, its sounds drifting up as faint colour' },
+  ],
+  liuren: [
+    { w: 'chair', d: true, t: 'soft heavy objects slowly sinking and holding the people who rest in them' },
+    { w: 'chairEmpty', t: 'time left behind as warmth where people have just been' },
+    { w: 'people', t: 'people who rested long ago and have become part of the view' },
+  ],
+  sanjia: [
+    { w: 'chair', t: 'everyday objects scattered across the ground like islands, their order come loose' },
+    { w: 'book', t: 'books and loose things scattered like islands, everything found only by wandering' },
+    { w: 'any', d: true, t: 'books hanging in the air in a web of red thread, their order tangled into a net' },
+  ],
+};
+
+// 偵測層看到什麼 → 一個簡單的情境
+function detectionContext(dets, available) {
+  const has = (...names) => dets.some(d => names.includes(d.name));
+  return {
+    available,
+    people: dets.filter(d => d.name === 'person').length,
+    chair: has('chair', 'bench', 'couch'),
+    book: has('book'),
+    plant: has('potted plant'),
+    animal: has('bird', 'cat', 'dog', 'horse', 'sheep', 'cow'),
+    vessel: has('cup', 'bottle', 'wine glass', 'bowl'),
+    carried: has('backpack', 'handbag', 'umbrella', 'suitcase'),
+    glow: has('laptop', 'cell phone', 'tv'),
+  };
+}
+
+function variantFits(w, c) {
+  switch (w) {
+    case 'any': return true;
+    case 'people': return c.people >= 1;
+    case 'none': return c.people === 0;
+    case 'one': return c.people === 1;
+    case 'two+': return c.people >= 2;
+    case 'three+': return c.people >= 3;
+    case 'two-': return c.people <= 2;
+    case 'chair': return c.chair;
+    case 'chairEmpty': return c.chair && c.people === 0;
+    case 'peopleNoChair': return c.people >= 1 && !c.chair;
+    case 'plant': return c.plant;
+    case 'book': return c.book;
+    default: return false;
+  }
+}
+
+// 照片本身算出的固定數字（同一張照片永遠同一個），用來在多個符合的變體裡挑，不用亂數
+function photoSeed(b64, salt) {
+  let h = 2166136261;
+  const s = salt + '|' + b64.length;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+  for (let i = 0; i < b64.length; i += 997) { h ^= b64.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+  return h >>> 0;
+}
+
+function pickVariant(labelId, ctx, b64) {
+  const list = DREAMS[labelId];
+  if (!ctx.available) return list.find(v => v.d) || list[0];
+  const specific = list.filter(v => v.w !== 'any' && variantFits(v.w, ctx));
+  const pool = specific.length ? specific : list.filter(v => v.w === 'any' || variantFits(v.w, ctx));
+  const use = pool.length ? pool : list;
+  return use[photoSeed(b64, labelId) % use.length];
+}
+
+// 只說「有什麼」，不說在哪裡、多大、幾個：畫出來的位置和數量跟原照片不同，反而有趣。
+// 車、交通號誌這類偵測得到、但會讓畫面長出無關東西的，不放進來。
+function detectionPhrases(c) {
+  const out = [];
+  if (c.people >= 1) out.push('quiet figures');
+  if (c.animal) out.push('quiet animals');
+  if (c.book) out.push('open books drifting');
+  if (c.plant) out.push('small trees');
+  if (c.vessel) out.push('still vessels');
+  if (c.carried) out.push('carried things');
+  if (c.glow) out.push('small lights');
+  return out;
+}
+
+// 濃度由手機上的 CLIP 量原照片（量尺固定、同一張圖永遠同一組數字），畫圖模型不打分。
+// 這裡把「前三名標籤」換成各自的夢境句子，連同偵測到的東西，組成給 fal 的 prompt。
+function dreamPrompt(ops, frame) {
+  const available = typeof eyes.available === 'function' && eyes.available();
+  const ctx = detectionContext(available ? eyes.detections() : [], available);
+  const picks = ops.map(o => ({ id: o.id, t: pickVariant(o.id, ctx, frame.b64).t }));
+  const seen = detectionPhrases(ctx);
+  const prompt = [BASE_SENTENCE + '.', picks.map(p => p.t).join('; ') + '.', seen.length ? seen.join(', ') + '.' : '']
+    .filter(Boolean).join('\n');
+  return { prompt, picks, ctx };
+}
+
+// 超過門檻、最高的前幾名
+function chooseOps(scores) {
+  const ranked = LABELS.map(l => ({ ...l, pct: scores[l.id] })).sort((a, b) => b.pct - a.pct);
+  const over = ranked.filter(x => x.pct > THRESHOLD).slice(0, MAX_OPS);
+  // 數字拉開之後，有些照片沒有任何標籤超過 40：這時仍用最高的那一個畫，只要它不是幾乎 0
+  if (!over.length && ranked[0].pct >= MIN_SOLO) return [ranked[0]];
+  return over;
+}
+
+// 把剛擷取的那一格交給 CLIP 量
+async function measureFrame(frame) {
+  const im = new Image();
+  im.src = 'data:image/jpeg;base64,' + frame.b64;
+  await im.decode();
+  return clip.scoreImage(im);
+}
+
+async function transformFrame(frame, ops) {
+  const { prompt, picks } = dreamPrompt(ops, frame);
+  window.lastDream = { prompt, picks }; // 除錯用：在 console 輸入 lastDream 看剛剛送了什麼
+  const body = await callWorker({
+    image: 'data:image/jpeg;base64,' + frame.b64,
+    prompt, width: frame.w, height: frame.h,
+    strength: STRENGTH,
+  });
+  if (body.nsfw) throw new Error('The safety filter blocked this picture, so there is nothing to show.');
+  if (!body.image) throw new Error('The Worker answered, but without an image.');
+  return { dataUrl: body.image };
+}
+
+// ---------- 模式 ----------
+function setButtons() {
+  $('modeReal').classList.toggle('on', mode === 'real');
+  $('modeSurreal').classList.toggle('on', mode !== 'real');
+  $('modeReal').disabled = busy;
+  $('modeSurreal').disabled = busy;
+}
+
+function setReality() {
+  liveStop(); // 正在畫的話先停掉（回到 Reality = 結束準即時）
+  rec.stop(true); // 錄影中回到即時鏡頭 = 結束錄影
+  mode = 'real';
+  unfreeze();
+  result.classList.remove('on');
+  $('caption').classList.remove('on');
+  $('badge').textContent = idleBadge();
+  $('badge').classList.remove('live');
+  setButtons();
+}
+
+// V6 的「按一下畫一張」流程（量標籤、組夢境句子、凍結、方塊錯位）。V7 的按鈕改接準即時（goHeterotopia），
+// 這段先保留不接，之後若要加回「拍一張」模式可以直接用。
+async function tapHeterotopia() {
+  if (busy || mode !== 'real') return;
+  const cfg = loadCfg();
+  if (!cfg.url || !cfg.token) {
+    // 設定在第一頁（⚙）：這裡相機一直在跑、鍵盤會讓版面亂跳，所以不在鏡頭頁輸入
+    showCaption('<div class="q">The connection isn’t set up yet.</div><small>Tap “‹ SurrealLens” (top left) to go back, then tap ⚙ on the first page.</small>', 7000);
+    return;
+  }
+  const [sw] = sourceSize();
+  if (!sw) return;
+  // 濃度要由手機上的 CLIP 量，沒準備好就不畫（不拿猜的數字來代替）
+  if (clip.state() === 'loading') { showCaption('<div class="q">The lens is still waking up.</div><small>Try again in a moment.</small>', 4000); return; }
+  if (clip.state() === 'failed') { showCaption('<div class="q err">The reading AI could not start on this device.</div><small>Reading needs it to measure the view, so nothing was sent.</small>', 7000); return; }
+
+  busy = true; mode = 'busy';
+  setButtons();
+  $('caption').classList.remove('on');
+  const frame = captureFrame(768);
+  freezeFrame();
+
+  try {
+    // 先量這一格（在手機上，不花 API），再決定畫什麼
+    const scores = await measureFrame(frame);
+    if (!scores) throw new Error('The reading AI was not ready.');
+    const ops = chooseOps(scores);
+    LABELS.forEach((l, i) => { values[i] = scores[l.id] / 100; });
+    render(ops.map(o => o.id)); // 面板停在這一格的前三名（原照片的分數）
+
+    if (!ops.length) {
+      await wait.settle();
+      unfreeze();
+      mode = 'result';
+      showCaption(`<div class="q">Nothing here to transform.</div><small>Nothing stands out enough to draw, so nothing was sent.</small>`, 5000);
+      rec.afterResult(800);
+      return;
+    }
+    const { dataUrl } = await transformFrame(frame, ops);
+    if (!dataUrl) throw new Error('The Worker answered, but without an image.');
+
+    result.onload = async () => {
+      if (!(await wait.reveal(result))) return; // 中途切回 Reality 就不再顯示
+      result.classList.remove('on'); void result.offsetWidth; result.classList.add('on', 'instant');
+      unfreeze();
+      rec.afterResult(); // 錄影中：結果圖出現後再錄 2 秒就結束
+    };
+    result.src = dataUrl;
+    mode = 'result';
+  } catch (e) {
+    await wait.settle();
+    unfreeze();
+    mode = 'real';
+    showCaption(`<div class="q err">Couldn’t open the heterotopia.</div><small>${escapeHtml(e.message)}</small>`, 8000);
+    rec.afterResult(800);
+  } finally {
+    busy = false;
+    setButtons();
+  }
+}
+
+// ---------- 準即時 Heterotopia ----------
+// fal 的圖生圖「即時串流（WebSocket）」端點實測沒有回應，所以改成：按下 Heterotopia 後鏡頭一直開著，
+// 一張一張用一般 HTTP 送給 Worker 的 /v1/live，前一張回來就送下一張（實測每張約 3 秒，同時 2 張在路上）。
+// 提示詞先固定，不用標籤（標籤與 CLIP 仍在面板顯示，但不影響這裡畫什麼）。
+const LIVE_PROMPT = 'a surrealist artwork: familiar things combined in impossible ways, one object turning into another, unexpected shifts of scale, dreamlike and uncanny, striking, high contrast, crisp detail';
+// 上傳照片的提示詞：取畫面上分數最高的 1–2 個標籤，各接一句「原型 + 可量的變化推到極端」（見 w9-1 形式目錄的標籤帶）。
+// 句子不寫沙、玻璃，也不新增無關物件，只對照片裡本來就有的東西做極端處理。每句約 20 個 token，兩句加基本詞約 55，仍在模型 77 個 token 內。
+const LABEL_PHRASE = {
+  chuantang: 'every wall is opened until only the frame remains, no inside, no outside',
+  jietian: 'the roof is replaced by weather, cloud and rain drifting indoors',
+  shawang: 'dozens of thin layers hang in a row, each showing the distance differently',
+  raoyou: 'the path returns to its start again and again, endlessly',
+  zhanren: 'the floors multiply upward impossibly high, a person posing on each level',
+  shaiguang: 'a net of countless tiny holes, only a few spots of light get through',
+  zizhan: 'one ordinary object stands alone on a high block, empty space around it, like a shrine',
+  fangsheng: 'floors stack upward, a gathering on every level, the noise rising as haze',
+  liuren: 'the soft slope is steeper than anything could rest on, people lounging on it anyway',
+  sanjia: 'the tall stack is broken into many loose units, piled together unsorted',
+};
+function photoPrompt() {
+  const top = ranked(), pick = [];                            // ranked()：目前畫面上各標籤的濃度，高到低
+  // 寬鬆規則：第一名至少有一點濃度才採用；第二名要有第一名的一半才一起用。都不夠就退回通用句，不擋任何東西。
+  if (top[0] && top[0].v >= .10 && LABEL_PHRASE[top[0].id]) {
+    pick.push(top[0]);
+    if (top[1] && top[1].v >= .10 && top[1].v >= top[0].v * .5 && LABEL_PHRASE[top[1].id]) pick.push(top[1]);
+  }
+  // 原照片裡偵測到人，就在提示詞裡點名「人要留著」：圖生圖對提示詞沒提到的東西會丟掉，小小的人最容易被抹掉。沒偵測到就不加。
+  let people = false;
+  try { const s = eyes.snapshot(); people = !!(s.on && s.done && s.dets.some(d => d.name === 'person' && d.score >= .4)); } catch (e) {}
+  let prompt = pick.length ? 'a surrealist artwork, ' + pick.map(p => LABEL_PHRASE[p.id]).join(', ') + ', dreamlike and uncanny, striking, high contrast, crisp detail' : LIVE_PROMPT;
+  if (people) prompt += ', the people stay clearly visible';
+  window.lastDream = { prompt, picks: pick.map(p => p.id), people };  // 除錯：console 輸入 lastDream 看剛剛送了什麼
+  return prompt;
+}const LIVE_SIDE = 512;               // 相機連續模式送出的長邊
+const PHOTO_SIDE = 1024;             // V9：上傳單張照片送出的長邊（SDXL 原生 1024；需 V9 Worker，舊 Worker 會把它壓回 768）
+const LIVE_MAX_INFLIGHT = 2;         // 同時在路上的張數（暖機期間只送 1 張）
+const LIVE_MIN_GAP_MS = 80;
+const LIVE_TIMEOUT_MS = 20000;
+const LIVE_WARMUP_TIMEOUT_MS = 100000; // 閒置後的第一張很慢（冷啟動），等久一點
+const LIVE_WARMUP_MAX_S = 110;
+const PHOTO_STRENGTH = 0.75;     // 上傳單張照片的改寫幅度（2026-11-15 換 lightning 後從 0.65 調高；相機 STRENGTH 也是 0.75）；越高越不像原圖，也越容易把小人物抹掉
+const PHOTO_POLL_MS = 2000;          // V9 佇列模式：多久問一次「好了沒」（問不花錢）
+const PHOTO_MAX_S = 300;             // 單張照片整體最多等 5 分鐘
+const LIVE_SESSION_S = 120;          // 第一張回來後最多跑這麼久，避免忘記關掉一直扣費
+const LIVE_ANIM_DELAY_MS = 1200;     // 等超過這麼久還沒有圖，才播等待動畫；圖回來得快就完全不播
+const LIVE_BACKOFF_MS = 1500;
+const LIVE_MAX_ERR_STREAK = 6;       // 連續這麼多次失敗就停
+const LIVE_FAKE = new URLSearchParams(location.search).has('fake');   // ?fake=1：不連 Worker，把原畫面當結果，用來驗證流程
+const LIVE_DEBUG = new URLSearchParams(location.search).has('debug'); // ?debug=1：左上角顯示數字（平常不顯示數字）
+const LIVE_FORCE_LOOP = new URLSearchParams(location.search).has('loop'); // ?loop=1：測試用，上傳的照片也走連續模式
+
+class LiveFatal extends Error {}
+const live = { animTimer: 0, single: false, revealing: false, revealed: false, on: false, run: 0, inflight: 0, seq: 0, shown: 0, sent: 0, recv: 0, errors: 0, blocked: 0, streak: 0,
+               lastSend: 0, hold: 0, started: 0, firstAt: 0, lastLat: 0, lats: [], timer: 0, raf: 0, endsAt: 0, lastErr: '' };
+window.liveStats = () => ({ sent: live.sent, received: live.recv, inFlight: live.inflight, errors: live.errors, safetyBlocked: live.blocked,
+  lastFrameMs: Math.round(live.lastLat), medianMs: Math.round([...live.lats].sort((a, b) => a - b)[live.lats.length >> 1] || 0), lastError: live.lastErr });
+
+let liveDebugEl = null;
+if (LIVE_DEBUG) {
+  liveDebugEl = document.createElement('pre');
+  liveDebugEl.style.cssText = 'position:fixed;left:8px;top:calc(env(safe-area-inset-top) + 56px);z-index:50;margin:0;padding:6px 8px;font:11px/1.4 ui-monospace,Consolas,monospace;color:#fff;background:rgba(0,0,0,.5);border-radius:8px;pointer-events:none;white-space:pre';
+  document.body.appendChild(liveDebugEl);
+  setInterval(() => { liveDebugEl.textContent = live.on ? JSON.stringify(window.liveStats(), null, 1) : ''; }, 300);
+}
+
+async function callLive(frame, limitMs) {
+  if (LIVE_FAKE) {   // ?fake=1 約 0.5 秒回；?fake=slow 3 秒回（測等待動畫用）
+    await new Promise(r => setTimeout(r, new URLSearchParams(location.search).get('fake') === 'slow' ? 3000 : 450 + Math.random() * 300));
+    return { image: frame.url };
+  }
+  const cfg = loadCfg();
+  const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), limitMs);
+  try {
+    const res = await fetch(cfg.url.replace(/\/+$/, '') + '/v1/live', {
+      method: 'POST', signal: ctl.signal,
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + cfg.token },
+      body: JSON.stringify({ image: frame.url, prompt: LIVE_PROMPT, width: frame.w, height: frame.h, strength: STRENGTH, hd: !!frame.hd }),
+    });
+    const text = await res.text(); let body = null; try { body = JSON.parse(text); } catch (e) {}
+    if (res.status === 401) throw new LiveFatal('The access token was rejected. Go back to the first page and check it in ⚙.');
+    if (res.status === 429) {
+      // Worker 自己的上限才算致命；fal 回的 429（忙碌）只是稍等再試
+      if (body && body.error === 'daily_quota_reached') throw new LiveFatal('Today’s live quota is used up.');
+      if (body && body.error === 'rate_limited') throw new LiveFatal('Too many pictures per minute. Wait a moment and try again.');
+      const e = new Error('fal is busy (429): ' + String((body && (body.detail || body.error)) || text).slice(0, 140)); e.backoff = 6000; throw e;
+    }
+    if (!res.ok) { const e = new Error(describeFailure(res.status, body, text)); if (res.status >= 500) e.retry = true; throw e; }
+    return body;
+  } catch (e) {
+    if (e instanceof LiveFatal) throw e;
+    if (e && e.name === 'AbortError') { const e2 = new Error('timed out after ' + Math.round(limitMs / 1000) + ' s'); e2.retry = true; throw e2; }
+    if (e instanceof TypeError) { const e2 = new Error('Could not reach the Worker. Check your connection, and that this page’s address is in the Worker’s ALLOWED_ORIGINS.'); e2.retry = true; throw e2; }
+    throw e;
+  } finally { clearTimeout(timer); }
+}
+
+// V9 佇列模式：單張上傳照片（1024、fal 冷啟動可能很久）不再用一條長連線硬等。
+// 1) POST /v1/photo 把任務丟進 fal 佇列，馬上拿到任務編號（只會建立一次任務，只扣一次錢）
+// 2) 每 2 秒 GET /v1/photo/<編號> 問「好了沒」——問一百次都不花錢；單次問失敗就再問，不會重送任務
+// 冷啟動再久也只是多問幾次，不會逾時丟掉。
+async function photoFetch(path, init, limitMs) {
+  const cfg = loadCfg();
+  const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), limitMs);
+  try {
+    const res = await fetch(cfg.url.replace(/\/+$/, '') + path, { ...init, signal: ctl.signal,
+      headers: { Authorization: 'Bearer ' + cfg.token, ...(init.headers || {}) } });
+    const text = await res.text(); let body = null; try { body = JSON.parse(text); } catch (e) {}
+    if (res.status === 401) throw new LiveFatal('The access token was rejected. Go back to the first page and check it in ⚙.');
+    if (res.status === 429 && body && body.error === 'daily_quota_reached') throw new LiveFatal('Today’s live quota is used up.');
+    if (res.status === 404 && body && body.error === 'upstream_error') throw new Error('fal says the model is not available (' + String(body.detail || '').slice(0, 160) + '). The Worker needs a different fal model.');
+    if (res.status === 404 && path === '/v1/photo') throw new Error('This Worker is the old version (no queue route). Deploy the V9 Worker, and check the Worker address in ⚙ is the "-v9" one: ' + cfg.url);
+    if (!res.ok) { const e = new Error(describeFailure(res.status, body, text)); if (res.status >= 500 || res.status === 429) e.transient = true; throw e; }
+    return body || {};
+  } catch (e) {
+    if (e instanceof LiveFatal) throw e;
+    if (e && e.name === 'AbortError') { const e2 = new Error('The Worker did not answer in time.'); e2.transient = true; throw e2; }
+    if (e instanceof TypeError) { const e2 = new Error('Could not reach the Worker. Check your connection, and that this page’s address is in the Worker’s ALLOWED_ORIGINS.'); e2.transient = true; throw e2; }
+    throw e;
+  } finally { clearTimeout(timer); }
+}
+
+async function callLivePhoto(frame, myRun) {
+  if (LIVE_FAKE) return callLive(frame, 1000);                 // ?fake=1 / ?fake=slow 測試模式：沿用假回應
+  const alive = () => myRun === live.run && live.on;
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const deadline = performance.now() + PHOTO_MAX_S * 1000;
+  // 送出任務：還沒拿到編號就失敗的話，任務根本沒建立，所以可以安全地再送（最多 3 次）
+  let id = null, lastErr;
+  for (let i = 1; i <= 3 && !id; i++) {
+    if (!alive()) throw new LiveFatal('cancelled');
+    try {
+      const j = await photoFetch('/v1/photo', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ image: frame.url, prompt: photoPrompt(), width: frame.w, height: frame.h, strength: PHOTO_STRENGTH }) }, 45000);
+      id = j.id;
+      if (!id) throw new Error('The Worker did not return a job id. Is the Worker updated to the queue version?');
+    } catch (e) { if (!e.transient) throw e; lastErr = e; await sleep(1500 * i); }
+  }
+  if (!id) throw lastErr;
+  // 輪詢：只問不送。連續 8 次問不到才放棄。
+  let bad = 0;
+  while (alive() && performance.now() < deadline) {
+    await sleep(PHOTO_POLL_MS);
+    if (!alive()) break;
+    try {
+      const j = await photoFetch('/v1/photo/' + encodeURIComponent(id), { method: 'GET' }, 20000);
+      bad = 0;
+      if (j.status === 'done') return j;
+      if (j.status === 'failed') throw new Error('fal could not draw this picture' + (j.detail ? ' — ' + String(j.detail).slice(0, 200) : '.'));
+      const sec = Math.round((performance.now() - (deadline - PHOTO_MAX_S * 1000)) / 1000);
+      $('badge').textContent = j.state === 'IN_PROGRESS' ? `Painting… ${sec}s` : `Waiting in line… ${sec}s${j.position != null ? ' (#' + (j.position + 1) + ')' : ''}${j.state === 'UNKNOWN' ? ' ?' : ''}`;
+      if (sec % 20 < 3) console.info('[photo]', j.state, j.position, j.detail || '');
+    } catch (e) { if (!e.transient || ++bad >= 8) throw e; }
+  }
+  if (!alive()) throw new LiveFatal('cancelled');
+  throw new Error('No picture came back in ' + PHOTO_MAX_S + ' s.');
+}
+async function liveSend(frame, myRun) {
+  const mySeq = ++live.seq, t0 = performance.now();
+  live.sent++; live.inflight++;
+  try {
+    const r = live.single ? await callLivePhoto(frame, myRun) : await callLive(frame, live.recv ? LIVE_TIMEOUT_MS : LIVE_WARMUP_TIMEOUT_MS);
+    if (myRun !== live.run || !live.on) return;
+    live.lastLat = performance.now() - t0; live.lats.push(live.lastLat); if (live.lats.length > 40) live.lats.shift();
+    live.streak = 0;
+    if (r && r.nsfw) {                                         // 安全檢查擋掉的那張不顯示
+      live.blocked++;
+      if (live.single) liveEnd('<div class="q err">The safety filter blocked this picture.</div><small>There is nothing to show. Try another photo.</small>');
+      return;                                                  // 連續模式：畫面維持上一張
+    }
+    if (!r || !r.image) {
+      if (live.single) { liveEnd('<div class="q err">Couldn’t open the heterotopia.</div><small>The Worker answered, but without an image.</small>'); return; }
+      live.errors++; live.lastErr = 'The Worker answered without an image.'; return;
+    }
+    live.recv++;
+    if (live.recv === 1) { liveFirstFrame(); liveReveal(r.image, myRun, mySeq); return; }   // 第一張：走 V6 的橫線掃出
+    if (live.revealed && mySeq > live.shown) {                 // 之後的：直接換；晚到的舊張不蓋過新的
+      live.shown = mySeq;
+      result.src = r.image;
+    }
+  } catch (e) {
+    if (myRun !== live.run || !live.on) return;
+    if (e instanceof LiveFatal) { liveEnd(`<div class="q err">Reading stopped.</div><small>${escapeHtml(e.message)}</small>`); return; }
+    if (live.single) { liveEnd(`<div class="q err">Couldn’t open the heterotopia.</div><small>${escapeHtml(String(e && e.message || e))}</small>`); return; }   // 單張：不重試
+    live.errors++; live.lastErr = String(e && e.message || e).slice(0, 240);
+    if (++live.streak >= LIVE_MAX_ERR_STREAK) { liveEnd(`<div class="q err">Couldn’t keep the heterotopia going.</div><small>${escapeHtml(live.lastErr)}</small>`); return; }
+    live.hold = performance.now() + (e && e.backoff || LIVE_BACKOFF_MS);
+  } finally { if (myRun === live.run) live.inflight = Math.max(0, live.inflight - 1); }
+}
+
+// 第一張回來：馬上顯示，不等任何動畫（動畫只是拿來填「乾等」的空檔，不能拖慢出圖）。
+// 動畫若已經開始播，unfreeze() 會立刻把它收掉；還沒開始（圖回來得快）就根本不會播。
+function liveReveal(src, myRun, seq) {
+  live.revealing = true; live.shown = seq;
+  clearTimeout(live.animTimer);
+  result.onload = async () => {
+    result.onload = null;
+    if (myRun !== live.run) return;                            // 中途切回 Reality 就不再顯示
+    // V9：等待動畫正在播的話，圖一到就立刻橫線掃出（不為了動畫多等；沒在播就直接顯示）
+    if (surreal.classList.contains('on')) {
+      const done = await wait.reveal(result);
+      if (!done || myRun !== live.run) return;                 // 掃到一半被切回 Reality
+    }
+    result.classList.remove('on'); void result.offsetWidth; result.classList.add('on', 'instant');
+    unfreeze();
+    live.revealing = false; live.revealed = true;
+    if (live.single) { liveStop(); mode = 'result'; setButtons(); galleryAddPhoto(); }   // 上傳照片：只畫這一張，停在結果上，並存進 Gallery
+    else { $('badge').classList.add('live'); $('badge').textContent = 'Live'; }
+    rec.afterResult();                                         // 錄影中：結果圖出現後再錄 2 秒就結束
+  };
+  result.src = src;
+}
+
+function liveFirstFrame() {
+  live.firstAt = performance.now();
+  clearTimeout(live.timer);
+  if (live.single) return;                                     // 單張不需要計時
+  live.endsAt = performance.now() + LIVE_SESSION_S * 1000;
+  live.timer = setTimeout(() => liveEnd('<div class="q">The reading closed.</div><small>It stays open for two minutes at a time. Tap Reading to open it again.</small>'), LIVE_SESSION_S * 1000);
+}
+
+function liveTick() {
+  live.raf = requestAnimationFrame(liveTick);
+  if (!live.on || !source) return;
+  const now = performance.now();
+  if (live.single && live.sent >= 1) return;                   // 上傳照片：只送一張
+  if (live.inflight >= (live.recv ? LIVE_MAX_INFLIGHT : 1) || now - live.lastSend < LIVE_MIN_GAP_MS || now < live.hold) return;
+  const [sw] = sourceSize(); if (!sw) return;
+  const f = captureFrame(live.single ? PHOTO_SIDE : LIVE_SIDE); // V9：上傳照片用 SDXL 原生 1024；相機連續模式維持 512 求快
+  live.lastSend = now;
+  liveSend({ url: 'data:image/jpeg;base64,' + f.b64, w: f.w, h: f.h, hd: live.single }, live.run);
+}
+
+function liveStart() {
+  Object.assign(live, { on: true, inflight: 0, seq: 0, shown: 0, sent: 0, recv: 0, errors: 0, blocked: 0, streak: 0, lastSend: 0, hold: 0,
+    started: performance.now(), firstAt: 0, lastLat: 0, lats: [], lastErr: '' });
+  live.run++;
+  live.single = !LIVE_FORCE_LOOP && source !== video;           // 上傳的照片是靜止的：只畫一張；相機才連續
+  live.revealing = false; live.revealed = false;
+  mode = 'live'; setButtons();
+  $('caption').classList.remove('on');
+  result.onload = null;
+  result.classList.remove('on', 'instant');
+  $('badge').classList.remove('live');
+  // 先只亮「Painting…」；超過 LIVE_ANIM_DELAY_MS 還沒有圖，才播 V6 的等待動畫（凍結、方塊錯位）
+  $('badge').textContent = 'Painting…'; $('badge').classList.add('waiting');
+  clearTimeout(live.animTimer);
+  // V9：上傳的照片本來就等比較久（1024），一按下就直接開始等待動畫；相機維持原樣，超過 1.2 秒還沒圖才播
+  if (live.single) freezeFrame();
+  else live.animTimer = setTimeout(() => { if (live.on && !live.revealed && !live.revealing) freezeFrame(); }, LIVE_ANIM_DELAY_MS);
+  clearTimeout(live.timer);
+  const maxS = live.single ? PHOTO_MAX_S : LIVE_WARMUP_MAX_S;
+  live.endsAt = performance.now() + maxS * 1000;
+  live.timer = setTimeout(() => liveEnd('<div class="q">No picture came back in time.</div><small>The painter may still be waking up. Try again in a moment.</small>'), maxS * 1000);
+  cancelAnimationFrame(live.raf); live.raf = requestAnimationFrame(liveTick);
+}
+
+function liveStop() {
+  if (!live.on) return;
+  live.on = false; live.run++;
+  clearTimeout(live.timer); clearTimeout(live.animTimer); cancelAnimationFrame(live.raf);
+  $('badge').classList.remove('waiting', 'live');
+}
+
+// 結束準即時、回到 Reality，並說一句為什麼
+function liveEnd(captionHtml) {
+  setReality();
+  if (captionHtml) showCaption(captionHtml, 7000);
+}
+
+function goHeterotopia() {
+  if (live.on || busy || mode !== 'real') return;
+  const cfg = loadCfg();
+  if (!cfg.url || !cfg.token) {
+    // 設定在第一頁（⚙）：這裡相機一直在跑、鍵盤會讓版面亂跳，所以不在鏡頭頁輸入
+    showCaption('<div class="q">The connection isn’t set up yet.</div><small>Tap “‹ SurrealLens” (top left) to go back, then tap ⚙ on the first page.</small>', 7000);
+    return;
+  }
+  if (!LIVE_FAKE) {
+    const [sw] = sourceSize();
+    if (!sw) return;
+  }
+  liveStart();
+}
+
+// 回第一頁：關相機、停掉鏡頭頁的運算（設定、上傳都在第一頁）
+function goHome() {
+  liveStop();
+  if (busy) return;
+  rec.discard();
+  clearInterval(analysisTimer);
+  stopCamera();
+  wait.cancel();
+  surreal.classList.remove('on');
+  result.classList.remove('on');
+  $('caption').classList.remove('on');
+  video.srcObject = null;
+  source = null; mode = 'real';
+  resetAnalysis();
+  show('entry');
+  layoutStage();
+}
+$('brand').addEventListener('click', goHome);
+
+$('modeReal').addEventListener('click', () => { if (!busy) setReality(); });
+$('modeSurreal').addEventListener('click', goHeterotopia);
+addEventListener('resize', () => { syncPanelHeight(); layoutStage(); });
+
+// ---------- V9：直式照片可捲動 ----------
+// 上傳的照片（還是 still）比視窗「更高」時：#stage 寬度填滿、高度依照片比例，#scroller 可以用滾輪／觸控往下看完整一張。
+// 照片不比視窗高（橫式、或手機上大致符合畫面）就維持原本的 cover 填滿，不捲動。相機永遠不捲動。
+function layoutStage() {
+  const sc = $('scroller'), st = $('stage');
+  const [sw, sh] = source === still ? sourceSize() : [0, 0];
+  if (!sw || !$('lens').classList.contains('on')) {
+    sc.classList.remove('scroll'); st.style.removeProperty('--stage-h'); sc.scrollTop = 0;
+  } else {
+    const tall = sc.offsetWidth * sh / sw > sc.clientHeight * 1.02;
+    sc.classList.toggle('scroll', tall);
+    if (tall) st.style.setProperty('--stage-h', Math.round(sc.clientWidth * sh / sw) + 'px'); // 有捲軸時 clientWidth 比較窄，所以出現捲軸後才量
+    else { st.style.removeProperty('--stage-h'); sc.scrollTop = 0; }
+  }
+  syncPanelHeight();
+  eyes.redraw();
+}
+// 滾輪在面板或上方列上時，也一起捲照片（它們疊在照片上面，本來會把滾輪吃掉）
+for (const el of [panel, document.querySelector('.topbar')]) {
+  el.addEventListener('wheel', e => {
+    const sc = $('scroller');
+    if (sc.classList.contains('scroll')) sc.scrollTop += e.deltaY;
+  }, { passive: true });
+}
+
+// ---------- V9：分析圖（右鍵／長按存下來的那張） ----------
+// 內容：完整照片（最長邊最多 2048）＋偵測框＋生物的白色輪廓光＋下方一條深色帶，列出十個標籤的百分比。
+// 做好之後放進 #analysis（幾乎透明、蓋在照片上），瀏覽器的「另存圖片」／手機長按存的就是這張。
+const analysisImg = $('analysis');
+let analysisKey = null, analysisUrl = null, analysisBlobCur = null, analysisScoresCur = null;
+// 白 Gallery 用的十個標籤（沒有 框外、展讀），順序和 old_scores.json 一致
+const WHITE_IDS = LABELS.map(l => l.id);   // 現在生成圖用的標籤就是這十個，和 old_scores.json 同順序
+// 十個 0~1 的分數 → 十個整數百分比：只留前三名（至少 1%），其餘 0，和舊作品的格式一樣
+function whiteScores(t) {
+  if (!t) return WHITE_IDS.map(() => 0);
+  const v = WHITE_IDS.map(id => Math.round((t[LABELS.findIndex(l => l.id === id)] || 0) * 100));
+  const keep = new Set([...v.keys()].sort((a, b) => v[b] - v[a]).slice(0, 3).filter(i => v[i] >= 1));
+  return v.map((x, i) => keep.has(i) ? Math.min(100, x) : 0);
+}
+
+function resetAnalysis() {
+  analysisKey = null; analysisBlobCur = null; analysisScoresCur = null;
+  analysisImg.classList.remove('on');
+  analysisImg.removeAttribute('src');
+  if (analysisUrl) { URL.revokeObjectURL(analysisUrl); analysisUrl = null; }
+}
+
+function buildAnalysis() {
+  if (mode !== 'real' || source !== still || !still.naturalWidth || busy || live.on) return;
+  const snap = eyes.snapshot();
+  if (snap.on && !snap.done) return;                              // 偵測還沒算完：先不做，免得存到一半的圖
+  if (clip.doneFor() !== still.src && clip.state() !== 'failed') return; // 標籤還沒量完
+  const key = still.src + (snap.on ? '|eyes' : '|plain');
+  if (key === analysisKey) return;
+  analysisKey = key;
+
+  const t = clip.state() === 'failed' ? values.slice() : clip.targets();
+  if (!t) { analysisKey = null; return; }
+  analysisScoresCur = whiteScores(t);
+  const sw = still.naturalWidth, sh = still.naturalHeight, S = Math.min(1, 2048 / Math.max(sw, sh));
+  const W = Math.round(sw * S), H = Math.round(sh * S);
+  const FONT = '"Noto Sans TC","PingFang TC","Microsoft JhengHei",-apple-system,sans-serif';
+  const pad = Math.round(W * .035), rowH = Math.round(W * .056), stripH = pad + 4 * rowH + Math.round(pad * .6);
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H + stripH;
+  const c = cv.getContext('2d');
+  c.fillStyle = '#14191a'; c.fillRect(0, 0, W, H + stripH);
+  c.drawImage(still, 0, 0, W, H);
+
+  if (snap.on) {
+    // 生物輪廓光（和畫面上一樣：近處小光暈 + 遠處大光暈）
+    if (snap.glow.width && snap.glow.height) {
+      c.save();
+      for (const [blur, a] of [[W * .014, .9], [W * .004, .9], [0, .9]]) {
+        c.shadowColor = 'rgba(255,255,255,.9)'; c.shadowBlur = blur; c.globalAlpha = a;
+        c.drawImage(snap.glow, 0, 0, W, H);
+      }
+      c.restore();
+    }
+    // 偵測框 + 小字
+    c.save();
+    c.lineWidth = Math.max(1, W * .0016);
+    c.font = Math.max(11, Math.round(W * .013)) + 'px ' + FONT;
+    for (const d of snap.dets) {
+      const x = d.box.originX * S, y = d.box.originY * S, w = d.box.width * S, h = d.box.height * S;
+      c.strokeStyle = 'rgba(255,255,255,.6)'; c.strokeRect(x, y, w, h);
+      c.fillStyle = 'rgba(255,255,255,.92)'; c.shadowColor = 'rgba(0,0,0,.6)'; c.shadowBlur = 3;
+      c.fillText(d.name, x + 4, y > 16 ? y - 5 : y + 15);
+    }
+    c.restore();
+  }
+
+  // 下方深色帶：十個標籤（照標籤順序，3 欄 × 4 列），前三名加粗、用淡綠色
+  const order = LABELS.map((l, i) => ({ id: l.id, v: t[i] })).sort((a, b) => b.v - a.v);
+  const top3 = new Set(order.slice(0, 3).filter(x => Math.round(x.v * 100) >= 1).map(x => x.id));
+  const colW = (W - 2 * pad) / 3, gap = pad * .6, barW = colW - gap;
+  LABELS.forEach((l, i) => {
+    const col = i % 3, row = (i / 3) | 0, x = pad + col * colW, y = H + pad + row * rowH;
+    const pct = Math.round(t[i] * 100), top = top3.has(l.id);
+    c.textBaseline = 'alphabetic';
+    c.fillStyle = top ? '#fff' : 'rgba(255,255,255,.72)';
+    c.font = (top ? '600 ' : '400 ') + Math.round(W * .024) + 'px ' + FONT;
+    c.textAlign = 'left'; c.fillText(l.name, x, y + W * .024);
+    c.font = Math.round(W * .019) + 'px ' + FONT;
+    c.fillStyle = 'rgba(255,255,255,.6)'; c.fillText(l.en, x + W * .024 * 2.6, y + W * .024);
+    c.fillStyle = top ? '#fff' : 'rgba(255,255,255,.8)';
+    c.font = (top ? '600 ' : '400 ') + Math.round(W * .022) + 'px ' + FONT;
+    c.textAlign = 'right'; c.fillText(String(pct), x + barW, y + W * .024);
+    const by = y + W * .034, bh = Math.max(3, W * .005);
+    c.fillStyle = 'rgba(255,255,255,.2)'; c.fillRect(x, by, barW, bh);
+    c.fillStyle = top ? '#8fe6c2' : 'rgba(255,255,255,.85)'; c.fillRect(x, by, barW * pct / 100, bh);
+  });
+  c.textAlign = 'left';
+
+  cv.toBlob(blob => {
+    if (!blob || analysisKey !== key) return;                     // 做的期間已經換照片了
+    const old = analysisUrl;
+    analysisBlobCur = blob;
+    analysisUrl = URL.createObjectURL(blob);
+    analysisImg.src = analysisUrl;
+    analysisImg.classList.add('on');
+    if (old) URL.revokeObjectURL(old);
+  }, 'image/jpeg', .92);
+}
+setInterval(() => { try { buildAnalysis(); } catch (e) { console.warn('analysis image failed', e); } }, 600);
+
+// ---------- V9：Gallery（歷史紀錄） ----------
+// 存在這台裝置的瀏覽器裡（IndexedDB），手機和電腦各存各的，不會同步、也不上傳到任何地方。
+// 自動存兩種：① 上傳照片按 Reading 畫出的結果（連同原照片、分析圖）② 錄好的影片。相機即時畫面不存（那是連續的幾十張）。
+// 清單只放小縮圖；大張的圖和影片放在另一個倉庫，點開才讀，所以清單很快。
+const gallery = (() => {
+  const DB = 'surreallens_gallery';
+  let dbp = null, urls = [];
+  const req = r => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+  function open() {
+    if (dbp) return dbp;
+    dbp = new Promise((res, rej) => {
+      const r = indexedDB.open(DB, 1);
+      r.onupgradeneeded = () => {
+        r.result.createObjectStore('items', { keyPath: 'id', autoIncrement: true });
+        r.result.createObjectStore('blobs', { keyPath: 'id' });
+      };
+      r.onsuccess = () => res(r.result);
+      r.onerror = () => rej(r.error);
+      r.onblocked = () => rej(new Error('blocked'));
+    });
+    dbp.catch(() => { dbp = null; });
+    return dbp;
+  }
+  const done = tx => new Promise((res, rej) => { tx.oncomplete = res; tx.onerror = tx.onabort = () => rej(tx.error); });
+
+  async function add(meta, blobs) {
+    const d = await open(), tx = d.transaction(['items', 'blobs'], 'readwrite');
+    const id = await req(tx.objectStore('items').add(meta));
+    tx.objectStore('blobs').put({ id, ...blobs });
+    await done(tx);
+    try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) {}  // 請瀏覽器別自動清掉
+    return id;
+  }
+  async function list() {
+    const d = await open();
+    const all = await req(d.transaction('items').objectStore('items').getAll());
+    return all.sort((a, b) => b.createdAt - a.createdAt);
+  }
+  async function blobsOf(id) { const d = await open(); return req(d.transaction('blobs').objectStore('blobs').get(id)); }
+  async function remove(id) {
+    const d = await open(), tx = d.transaction(['items', 'blobs'], 'readwrite');
+    tx.objectStore('items').delete(id); tx.objectStore('blobs').delete(id);
+    await done(tx);
+  }
+  async function putItem(it) { const d = await open(), tx = d.transaction('items', 'readwrite'); tx.objectStore('items').put(it); await done(tx); }
+
+  // ---- 雲端同步（照片：縮圖、結果、原照片、分析圖；影片只留在錄的那台裝置） ----
+  // 兩台裝置填同一組通行碼 = 同一份 Gallery。每張照片有跨裝置唯一的 uid（本機的 id 每台不一樣，不能用）。
+  // 流程（打開 Gallery、以及剛存完一張時各跑一次）：
+  //   ① 把「刪除時沒連上網」的待刪清單送出  ② 本機有、雲端沒有的照片 → 上傳（meta 最後送，送了才會出現在清單）
+  //   ③ 雲端有、本機沒有的 → 下載進本機  ④ 本機標記已同步、但雲端清單裡沒有了 → 在別台刪掉了，本機也刪（剛上傳的 3 分鐘內不算，KV 清單有延遲）
+  // 沒設定通行碼或連不上就安靜略過，作品都還在本機。
+  const PENDING_KEY = 'surreallens_gallery_pending_deletes';
+  const newUid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  const pendingDeletes = () => { try { return JSON.parse(localStorage.getItem(PENDING_KEY) || '[]'); } catch (e) { return []; } };
+  const setPending = a => { try { localStorage.setItem(PENDING_KEY, JSON.stringify(a)); } catch (e) {} };
+  const cloudCfg = () => { const c = loadCfg(); return c.url && c.token ? { base: c.url.replace(/\/+$/, '') + '/v1/gallery', token: c.token } : null; };
+  async function cloud(path, init) {
+    const c = cloudCfg(); if (!c) throw new Error('no cloud config');
+    const res = await fetch(c.base + path, { ...init, headers: { Authorization: 'Bearer ' + c.token, ...(init && init.headers || {}) } });
+    if (!res.ok) throw new Error('cloud ' + res.status);
+    return res;
+  }
+  async function pushItem(it) {
+    const bl = await blobsOf(it.id); if (!bl) return;
+    const put = (part, blob) => cloud('/' + it.uid + '/' + part, { method: 'PUT', headers: { 'Content-Type': blob.type || 'image/jpeg' }, body: blob });
+    if (it.thumb) await put('thumb', it.thumb);
+    if (bl.result) await put('result', bl.result);
+    if (bl.original) await put('original', bl.original);
+    if (bl.analysis) await put('analysis', bl.analysis);
+    await cloud('/' + it.uid, { method: 'PUT', body: JSON.stringify({ createdAt: it.createdAt, ar: it.ar || 1, o: !!bl.original, a: !!bl.analysis, p: it.p || null }) });
+    it.synced = true; it.syncedAt = Date.now(); await putItem(it);
+  }
+  async function pullItem(c) {
+    const get = async part => { try { return await (await cloud('/' + c.id + '/' + part)).blob(); } catch (e) { return null; } };
+    const [thumb, result, original, analysis] = await Promise.all([get('thumb'), get('result'), c.o ? get('original') : null, c.a ? get('analysis') : null]);
+    if (!result) return false;
+    await add({ kind: 'photo', uid: c.id, createdAt: c.createdAt, ar: c.ar || 1, p: Array.isArray(c.p) ? c.p : undefined, thumb: thumb || null, synced: true, syncedAt: Date.now() }, { result, original, analysis });
+    return true;
+  }
+  let syncing = false, syncAgain = false;
+  async function sync() {
+    if (!cloudCfg()) return;
+    if (syncing) { syncAgain = true; return; }
+    syncing = true;
+    let changed = false;
+    try {
+      // ① 待刪
+      let pend = pendingDeletes();
+      if (pend.length) {
+        const left = [];
+        for (const uid of pend) { try { await cloud('/' + uid, { method: 'DELETE' }); } catch (e) { left.push(uid); } }
+        setPending(left); pend = left;
+      }
+      const cloudList = (await (await cloud('')).json()).items || [];
+      const cloudIds = new Set(cloudList.map(x => x.id));
+      let local = await list();
+      // 舊的、還沒有 uid 的本機照片補上
+      for (const it of local) if (it.kind === 'photo' && !it.uid) { it.uid = newUid(); await putItem(it); }
+      // ④ 別台刪掉的
+      for (const it of local) {
+        if (it.kind === 'photo' && it.synced && !cloudIds.has(it.uid) && Date.now() - (it.syncedAt || 0) > 180000) { await remove(it.id); changed = true; }
+      }
+      local = await list();
+      const localUids = new Set(local.filter(x => x.uid).map(x => x.uid));
+      // ② 上傳
+      for (const it of local) if (it.kind === 'photo' && it.uid && !cloudIds.has(it.uid)) { try { await pushItem(it); } catch (e) { console.warn('gallery push failed', e); break; } }
+      // ③ 下載
+      for (const c of cloudList) {
+        if (localUids.has(c.id) || pend.includes(c.id)) continue;
+        try { if (await pullItem(c)) changed = true; } catch (e) { console.warn('gallery pull failed', e); break; }
+      }
+    } catch (e) { console.warn('gallery sync skipped', e && e.message); }
+    finally { syncing = false; }
+    if (changed && root.classList.contains('on')) { if (gmode === 'dark') rerenderKeep(); else renderWhite(); }
+    if (syncAgain) { syncAgain = false; sync(); }
+  }
+  // 刪除：本機先刪；雲端能刪就刪，連不上就記在待刪清單，下次同步再送
+  async function deleteItem(it) {
+    await remove(it.id);
+    if (it.uid && cloudCfg()) {
+      try { await cloud('/' + it.uid, { method: 'DELETE' }); }
+      catch (e) { const p = pendingDeletes(); if (!p.includes(it.uid)) { p.push(it.uid); setPending(p); } }
+    }
+  }
+
+  // ---- 縮圖 ----
+  function thumbFrom(src, sw, sh) {
+    const s = Math.min(1, 480 / Math.max(sw, sh)), c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(sw * s)); c.height = Math.max(1, Math.round(sh * s));
+    c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
+    return new Promise(res => { try { c.toBlob(b => res(b ? { blob: b, w: c.width, h: c.height } : null), 'image/jpeg', .8); } catch (e) { res(null); } });
+  }
+  async function blobImage(blob) {
+    const im = new Image(), u = URL.createObjectURL(blob);
+    im.src = u; try { await im.decode(); } finally { URL.revokeObjectURL(u); }
+    return im;
+  }
+
+  // ---- 存 ----
+  let savingPhotoRun = -1;
+  async function addPhoto() {
+    if (savingPhotoRun === live.run) return;    // 同一次只存一張
+    savingPhotoRun = live.run;
+    try {
+      if (!result.src || !still.naturalWidth) return;
+      const resBlob = await (await fetch(result.src)).blob();
+      const th = await thumbFrom(await blobImage(resBlob), result.naturalWidth || 512, result.naturalHeight || 512);
+      // 原照片縮到最長邊 1600 再存，不然手機原圖一張好幾 MB
+      const sw = still.naturalWidth, sh = still.naturalHeight, s = Math.min(1, 1600 / Math.max(sw, sh));
+      const oc = document.createElement('canvas'); oc.width = Math.round(sw * s); oc.height = Math.round(sh * s);
+      oc.getContext('2d').drawImage(still, 0, 0, oc.width, oc.height);
+      const orig = await new Promise(r => oc.toBlob(r, 'image/jpeg', .85));
+      const p = analysisScoresCur || whiteScores(clip.targets() || values);
+      await add({ kind: 'photo', uid: newUid(), createdAt: Date.now(), thumb: th && th.blob, ar: th ? th.w / th.h : 1, p },
+                { result: resBlob, original: orig, analysis: analysisBlobCur || null });
+      toast('Saved to Gallery.', 2500);
+      sync();   // 背景上傳到雲端（有設定通行碼才會做）
+    } catch (e) {
+      console.warn('gallery save failed', e);
+      toast('Couldn’t save to the Gallery (storage may be full or blocked).', 5000);
+    }
+  }
+  async function addVideo(blob) {
+    try {
+      let th = null;
+      try {
+        const src = result.classList.contains('on') && result.naturalWidth ? result : (source === still && still.naturalWidth ? still : null);
+        if (src) th = await thumbFrom(src, src.naturalWidth, src.naturalHeight);
+      } catch (e) {}
+      await add({ kind: 'video', createdAt: Date.now(), thumb: th && th.blob, ar: th ? th.w / th.h : 9 / 16, mime: blob.type }, { video: blob });
+      toast('Video saved to Gallery.', 2500);
+    } catch (e) {
+      console.warn('gallery save failed', e);
+      toast('Couldn’t save the video to the Gallery.', 5000);
+    }
+  }
+
+  // ---- 弧形走廊 ----
+  // 由左到右：最舊 → 最新，打開時停在最新的一張。滾輪往下／往右拖 = 圖片往右移（看比較舊的）；往上／往左拖 = 往左移（比較新的）。
+  const root = $('gallery'), rail = $('grail'), stage = $('gstage');
+  const fmt = t => { const d = new Date(t), p = n => String(n).padStart(2, '0'); return `${d.getMonth() + 1}/${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; };
+  const CW = 240, CH = 300;   // 卡片畫布（4:5）
+  // 呼吸的參數：t = 現在時間（秒），w = 一次呼吸約 7 秒，y = 上下浮動 px，h = 高度漲縮比例
+  // 黑 Gallery 目前不呼吸（y、h 都是 0）：整條帶子保持不動，只靠自動換照片。要恢復就把 y 改回 4、h 改回 .012
+  const BREATH = { t: 0, w: Math.PI * 2 / 7, y: 0, h: 0 };
+  let items = [], cards = [], pos = 0, target = 0, raf = 0, snapTimer = 0, dragged = false;
+  const clampPos = v => Math.max(0, Math.min(Math.max(0, items.length - 1), v));
+  const isSmall = () => innerWidth < 700;                       // 手機：卡片放大，中間那張占約六成寬
+  const isTouch = matchMedia('(hover: none)').matches;
+  const cardW = () => isSmall() ? Math.min(innerWidth * .42, 200) : Math.min(innerWidth * .19, 250);   // 帶狀：一排卡片較窄，中間那張再放大
+
+  // ---- WebGL（three.js）連續帶狀 ----
+  // 整排卡片是「同一條」連續的帶子：一個平滑函數把「帶子上的位置 s」對應到螢幕座標與高度，卡片只是這條帶子的一段貼圖，所以——
+  //  · 中間那張的寬、高是最外側的 3 倍（END = 1/3），往兩側每張線性縮小；
+  //  · 中間雖然變形（鼓起的魚眼），左右邊跟鄰居共用同一條邊，接縫一定連續；
+  //  · 兩側每張的上緣、下緣都落在同一條斜線上，一路延伸出螢幕被裁掉。
+  // 用正交鏡頭（畫面座標＝像素）、不是透視，所以大小比例完全由下面的函數決定，不會被鏡頭角度影響。
+  const THREE_URL = 'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js';
+  const GL = { END: 1 / 3, GAP: .035, SIDE: .12, SPAN: 4.5, SIG: .78, ASPECT: .9, on: false, tried: null, ok: undefined, W: 0, H: 0, Hc: 400, U: 360, yOff: 0, cardPx: 240 };
+  // 寬度函數 w(s)：s=0（中間）= 1；往兩側線性縮到 END；中間再疊一個窄窄的隆起（魚眼那一下）
+  const glW = s => { const t = Math.abs(s); return GL.END + GL.SIDE * Math.max(0, 1 - t / GL.SPAN) + (1 - GL.END - GL.SIDE) * Math.exp(-(t / GL.SIG) * (t / GL.SIG)); };
+  // 水平位置 X(s) = ∫ w（累加表，0.02 一格，到 ±8 卡片寬；更遠的照 END 延伸）
+  const GL_STEP = .02, GL_MAXS = 8, GL_TAB = (() => {
+    const n = Math.round(GL_MAXS / GL_STEP), tab = new Float64Array(n + 1);
+    for (let k = 1; k <= n; k++) { const s0 = (k - 1) * GL_STEP, s1 = k * GL_STEP; tab[k] = tab[k - 1] + (glW(s0) + glW(s1)) / 2 * GL_STEP; }
+    return tab;
+  })();
+  function glX(s) {
+    const t = Math.abs(s), sg = s < 0 ? -1 : 1;
+    if (t >= GL_MAXS) return sg * (GL_TAB[GL_TAB.length - 1] + (t - GL_MAXS) * GL.END);
+    const f = t / GL_STEP, k = Math.floor(f);
+    return sg * (GL_TAB[k] + (GL_TAB[k + 1] - GL_TAB[k]) * (f - k));
+  }
+  function glS(x) {                                            // glX 的反函數（二分搜尋）
+    const t = Math.abs(x); let lo = 0, hi = GL_MAXS + t / GL.END + 1;
+    for (let i = 0; i < 40; i++) { const mid = (lo + hi) / 2; if (glX(mid) < t) lo = mid; else hi = mid; }
+    return (x < 0 ? -1 : 1) * (lo + hi) / 2;
+  }
+  function ensureGL() {
+    if (GL.tried) return GL.tried;
+    GL.tried = new Promise(resolve => {
+      let settled = false;
+      const fin = ok => { if (settled) return; settled = true; GL.ok = ok; resolve(ok); };
+      const init = () => {
+        try {
+          const T = window.THREE; if (!T) return fin(false);
+          const canvas = document.createElement('canvas'); canvas.className = 'glc';
+          const r = new T.WebGLRenderer({ canvas, antialias: true, alpha: true });
+          r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+          r.outputEncoding = T.sRGBEncoding;
+          GL.T = T; GL.renderer = r; GL.canvas = canvas;
+          GL.scene = new T.Scene(); GL.group = new T.Group(); GL.scene.add(GL.group);
+          GL.camera = new T.OrthographicCamera(-1, 1, 1, -1, .1, 20); GL.camera.position.z = 5;
+          fin(true);
+        } catch (e) { console.warn('webgl unavailable', e); fin(false); }
+      };
+      if (window.THREE) { init(); return; }
+      // 先試本機的 three.min.js（放在 index.html 旁邊，離線也能用），失敗再試 CDN；兩個都失敗才退回 2D 版
+      const srcs = ['three.min.js', THREE_URL];
+      const tryLoad = k => {
+        if (settled) return;
+        if (k >= srcs.length) return fin(false);
+        const s = document.createElement('script'); s.src = srcs[k];
+        s.onload = () => window.THREE ? init() : tryLoad(k + 1);
+        s.onerror = () => tryLoad(k + 1);
+        document.head.appendChild(s);
+      };
+      tryLoad(0);
+      setTimeout(() => fin(false), 25000);                     // 網路很慢時多等一點（原本 8 秒就放棄，會整個階段卡在 2D 版）
+    });
+    return GL.tried;
+  }
+  function glClear() {
+    for (const c of cards) if (c.mesh) { GL.group.remove(c.mesh); if (c.mat.map) c.mat.map.dispose(); c.mat.dispose(); c.geo.dispose(); }
+  }
+  // 縮圖 → 512×512 貼圖（內容是 4:5 cover，縱向壓成 0.8，貼到面上時由 UV 拉開；用 2 的次方尺寸，mipmap 在 WebGL1 也行）
+  async function glTexture(c) {
+    if (c.texReq) return; c.texReq = true;
+    const cv = document.createElement('canvas'); cv.width = 512; cv.height = 512;
+    const t = cv.getContext('2d');
+    t.fillStyle = '#1b2220'; t.fillRect(0, 0, 512, 512);
+    t.save(); t.scale(1, .8);
+    let bmp = null;
+    if (c.it.thumb) { try { bmp = await createImageBitmap(c.it.thumb); } catch (e) { try { bmp = await blobImage(c.it.thumb); } catch (e2) {} } }
+    if (bmp) { const sw = bmp.width, sh = bmp.height, s = Math.max(512 / sw, 640 / sh); t.drawImage(bmp, (512 - sw * s) / 2, (640 - sh * s) / 2, sw * s, sh * s); }
+    if (c.it.kind === 'video') {
+      t.fillStyle = 'rgba(20,20,22,.6)'; t.beginPath(); t.arc(256, 320, 56, 0, 7); t.fill();
+      t.fillStyle = '#fff'; t.beginPath(); t.moveTo(256 - 18, 320 - 28); t.lineTo(256 + 30, 320); t.lineTo(256 - 18, 320 + 28); t.fill();
+    }
+    t.restore();
+    if (bmp && bmp.close) bmp.close();
+    if (!c.mat) return;                                        // 已被重畫清掉
+    const T = GL.T, tx = new T.CanvasTexture(cv);
+    tx.encoding = T.sRGBEncoding; tx.anisotropy = 4;
+    c.mat.map = tx; c.mat.color.setScalar(1); c.mat.needsUpdate = true;
+    glRender();
+  }
+  function glRender() { if (GL.on && GL.W) GL.renderer.render(GL.scene, GL.camera); }
+  function glLayout() {
+    const w = rail.clientWidth, h = rail.clientHeight; if (!w || !h) return;
+    if (w !== GL.W || h !== GL.H) {
+      GL.W = w; GL.H = h; GL.renderer.setSize(w, h, false);
+      const cam = GL.camera; cam.left = -w / 2; cam.right = w / 2; cam.top = h / 2; cam.bottom = -h / 2; cam.updateProjectionMatrix();
+    }
+    GL.Hc = Math.min(h * .6, w * .85);                         // 中間那張的高（手機受寬度限制）
+    GL.U = GL.Hc * GL.ASPECT; GL.cardPx = GL.U * .8;
+    GL.yOff = (isSmall() ? .01 : .03) * h;
+    for (const c of cards) {
+      const d = c.i - pos, ad = Math.abs(d);
+      if (ad > 5.8) { if (c.mesh) c.mesh.visible = false; continue; }
+      if (!c.mesh) {
+        const T = GL.T;
+        c.mat = new T.MeshBasicMaterial({ color: 0x1b2220 });
+        c.geo = new T.PlaneGeometry(1, 1, 20, 8); c.mesh = new T.Mesh(c.geo, c.mat); c.mesh.frustumCulled = false; GL.group.add(c.mesh);
+      }
+      c.mesh.visible = true;
+      glTexture(c);
+      const P = c.geo.attributes.position, UV = c.geo.attributes.uv;
+      for (let i = 0; i < P.count; i++) {                      // 每個頂點：s = 帶子上的位置 → 螢幕 x、高度
+        const s = d + (UV.getX(i) - .5) * (1 - GL.GAP);   // 每張只占自己那一格的 (1 - GAP)，留一條小縫
+        // 呼吸：沿著帶子傳過去的一道很慢的波（上下浮一點、高度漲縮一點）。用帶子上的位置 s 算，所以接縫仍然連續、形狀不變
+        const sa = c.i + (UV.getX(i) - .5) * (1 - GL.GAP);
+        const bh = 1 + BREATH.h * Math.sin(BREATH.t * BREATH.w + sa * .9), by = BREATH.y * Math.sin(BREATH.t * BREATH.w * .8 + sa * .7);
+        P.setXYZ(i, GL.U * glX(s), (UV.getY(i) - .5) * GL.Hc * glW(s) * bh + GL.yOff + by, 0);
+      }
+      P.needsUpdate = true;
+      if (c.mat.map) c.mat.color.setScalar(ad < .4 ? 1 : Math.max(.55, 1 - ad * .1));
+    }
+    GL.renderer.render(GL.scene, GL.camera);
+  }
+  // 螢幕座標 → 被點到的卡片編號（沒點到回 -1）：反推帶子上的位置 s
+  function glPick(cx, cy) {
+    if (!GL.on || !GL.W) return -1;
+    const r = rail.getBoundingClientRect();
+    const s = glS((cx - r.left - GL.W / 2) / GL.U), i = Math.round(pos + s);
+    if (i < 0 || i >= cards.length) return -1;
+    const y = (r.top + GL.H / 2 - cy) - GL.yOff;
+    return Math.abs(y) <= .5 * GL.Hc * glW(s) ? i : -1;
+  }
+  // 畫一張卡：縮圖 cover 填滿 4:5，再用 2px 直條重畫，中間條比兩邊高一點（桶狀），上下緣就變成微微的弧
+  async function paintCard(c) {
+    if (c.drawn) return; c.drawn = true;
+    const tmp = document.createElement('canvas'); tmp.width = CW; tmp.height = CH;
+    const t = tmp.getContext('2d');
+    t.fillStyle = '#1b2220'; t.fillRect(0, 0, CW, CH);
+    let bmp = null;
+    if (c.it.thumb) { try { bmp = await createImageBitmap(c.it.thumb); } catch (e) { try { bmp = await blobImage(c.it.thumb); } catch (e2) {} } }
+    if (bmp) { const sw = bmp.width, sh = bmp.height, s = Math.max(CW / sw, CH / sh); t.drawImage(bmp, (CW - sw * s) / 2, (CH - sh * s) / 2, sw * s, sh * s); }
+    if (c.it.kind === 'video') {
+      t.fillStyle = 'rgba(20,20,22,.6)'; t.beginPath(); t.arc(CW / 2, CH / 2, 26, 0, 7); t.fill();
+      t.fillStyle = '#fff'; t.beginPath(); t.moveTo(CW / 2 - 8, CH / 2 - 13); t.lineTo(CW / 2 + 14, CH / 2); t.lineTo(CW / 2 - 8, CH / 2 + 13); t.fill();
+    }
+    c.tmp = tmp; c.bq = -1;
+    if (bmp && bmp.close) bmp.close();
+    drawBulge(c, c.wantB || 0);
+  }
+  // 只有正中間那張是「魚眼」（上下緣微凸的弧線），其他張是平的，靠側轉的透視變形；b = 0（平）…1（最凸）。
+  // 上下緣用貝茲曲線裁出來，邊緣有抗鋸齒；b 量化成 0.05 一級，只有變化時才重畫。
+  function drawBulge(c, b) {
+    if (!c.tmp) { c.wantB = b; return; }
+    const q = Math.round(b * 20); if (q === c.bq) return; c.bq = q;
+    const g = c.el.getContext('2d'), m = CH * .09 * (q / 20);
+    g.clearRect(0, 0, CW, CH);
+    g.save();
+    g.beginPath();
+    g.moveTo(0, m); g.quadraticCurveTo(CW / 2, -m, CW, m);
+    g.lineTo(CW, CH - m); g.quadraticCurveTo(CW / 2, CH + m, 0, CH - m);
+    g.closePath(); g.clip();
+    g.drawImage(c.tmp, 0, 0);
+    g.restore();
+  }
+
+  // 排成一個圓柱外側的連續牆：每張相鄰的邊剛好相接（弦長 = 卡片寬），中間那張正對、兩側依序側轉
+  function layout() {
+    if (GL.on) { glLayout(); captionUpdate(); return; }
+    const W = cardW();
+    rail.style.setProperty('--cw', W + 'px');
+    const step = isSmall() ? 20 : 17, R = 1.04 * W / (2 * Math.sin(step * Math.PI / 360));   // 小角度 = 平緩的帶子，不是圓柱
+    for (const c of cards) {
+      const d = c.i - pos, ad = Math.abs(d);
+      if (ad > 3.5) { if (c.vis) { c.el.style.display = 'none'; c.vis = false; } continue; }
+      if (!c.vis) { c.el.style.display = 'block'; c.vis = true; }
+      paintCard(c);
+      drawBulge(c, Math.max(0, 1 - ad));
+      const a = Math.max(-86, Math.min(86, d * step));
+      const sc = 1 + .45 * Math.exp(-d * d * 3);             // 中間那張明顯放大（約 1.45 倍）
+      const push = Math.sign(d) * W * .24 * (1 - Math.exp(-d * d * 4));   // 把鄰居往外推，讓放大的中間那張不蓋住它們
+      const by = BREATH.y * Math.sin(BREATH.t * BREATH.w * .8 + c.i * .7), bh = 1 + BREATH.h * Math.sin(BREATH.t * BREATH.w + c.i * .9);
+      c.el.style.transform = `translate(-50%,-50%) translateY(${by.toFixed(2)}px) translateX(${push.toFixed(1)}px) translateZ(${(-R).toFixed(1)}px) rotateY(${a.toFixed(2)}deg) translateZ(${R.toFixed(1)}px) scale(${(sc * bh).toFixed(4)})`;
+      c.el.style.zIndex = String(100 - Math.round(ad * 10));
+      c.el.style.opacity = String(Math.max(0, Math.min(1, (3.5 - ad) / 1.1)).toFixed(2));
+      c.el.style.filter = ad < .4 ? 'none' : `brightness(${Math.max(.55, 1 - ad * .1).toFixed(2)})`;
+    }    captionUpdate();
+  }
+  let capLast = null;
+  function captionUpdate() {
+    const it = items[Math.round(pos)];
+    const key = it ? it.id + ':' + Math.round(pos) + ':' + items.length : '';
+    if (key === capLast) return; capLast = key;   // 每一格畫面都會叫到，內容沒變就不重寫
+    $('gcap').innerHTML = it ? `${it.kind === 'video' ? 'VIDEO' : 'PHOTO'} · ${fmt(it.createdAt)}<small>${Math.round(pos) + 1} / ${items.length} · ${isTouch ? 'swipe to move · tap the centre to open · press and hold to delete' : 'scroll to move · click the centre to open · right-click to delete'}</small>` : '';
+  }
+  function loop() {
+    raf = 0;
+    const diff = target - pos;
+    pos = Math.abs(diff) < .0008 ? target : pos + diff * .14;
+    layout();
+    if (pos !== target && root.classList.contains('on')) raf = requestAnimationFrame(loop);
+  }
+  const kick = () => { if (!raf && root.classList.contains('on')) raf = requestAnimationFrame(loop); };
+  const snapSoon = () => { clearTimeout(snapTimer); snapTimer = setTimeout(() => { target = clampPos(Math.round(target)); kick(); }, 140); };
+
+  async function render(keepIndex) {
+    glClear(); rail.textContent = ''; cards = [];
+    const useGL = (await ensureGL()) && GL.ok === true;
+    GL.on = useGL;
+    if (useGL) rail.appendChild(GL.canvas);
+    let all = [];
+    try { all = await list(); } catch (e) { console.warn('gallery open failed', e); }
+    items = all;                                             // 最新在最左（第一張），越舊越往右
+    $('gempty').hidden = items.length > 0;
+    items.forEach((it, i) => {
+      if (useGL) { cards.push({ it, i }); return; }
+      const el = document.createElement('canvas'); el.width = CW; el.height = CH; el.className = 'gc';
+      const c = { it, i, el, drawn: false, vis: false };
+      el.addEventListener('click', () => {
+        if (dragged) return;
+        if (Math.round(pos) === i) view(it); else { target = i; kick(); }
+      });
+      el.addEventListener('contextmenu', e => { e.preventDefault(); showMenu(e.clientX, e.clientY, it); });
+      rail.appendChild(el); cards.push(c);
+    });
+    pos = target = clampPos(keepIndex == null ? 2 : keepIndex);   // 剛打開：停在最近的第三張（不足三張就停在最後一張）
+    layout();
+  }
+  // 兩種 Gallery：dark = 今天起存下的新作品（弧形走廊）；white = 舊作品 120 張，依十個標籤排序。小光暈切換，記住上次的選擇。
+  let gmode = 'dark';
+  try { if (localStorage.getItem('surreallens_gallery_mode') === 'white') gmode = 'white'; } catch (e) {}
+  function setMode(m) {
+    gmode = m;
+    try { localStorage.setItem('surreallens_gallery_mode', m); } catch (e) {}
+    root.classList.toggle('white', m === 'white');
+    hideMenu(); closeView();
+    if (m === 'white') { camReset(); return renderWhite(); }   // 鏡頭回到預設位置；白 Gallery 不自動滑動（使用者說會暈）
+    return render();
+  }
+  // 切換時的光：白 Gallery＝畫面正中央一點白光放大蓋滿螢幕；黑 Gallery＝黑光。蓋滿的那一刻換頁，再淡出。
+  // 也用在：從 SurrealLens 進白 Gallery、從白 Gallery 回 SurrealLens（白光）。
+  let bursting = false;
+  function burstTo(m) {
+    return lightBurst(m === 'white' ? '255,255,255' : '0,0,0', async () => {
+      if (m === 'white') camReset(-520);   // 進白 Gallery 時，鏡頭從遠處緩緩推近
+      await setMode(m);
+    });
+  }
+  // col：光的顏色（"r,g,b"）；atPeak：光蓋滿畫面那一刻要做的事（換頁）
+  async function lightBurst(col, atPeak) {
+    if (bursting) return;
+    let reduce = false; try { reduce = matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) {}
+    if (reduce || !document.body.animate) { await atPeak(); return; }
+    bursting = true;
+    const cx = innerWidth / 2, cy = innerHeight / 2;   // 從畫面正中央長出來
+    const R = Math.hypot(cx, cy);
+    // 霧面柔光，兩層：
+    //  1. glow：沒有邊的柔光，中心最亮、往外一路慢慢淡掉，從一顆迷你的光點放大
+    //  2. veil：整個畫面的霧，後面的畫面越來越模糊、越來越被光的顏色蓋住；蓋滿時換頁，再一起散去
+    const D = R * 2 / .42;                       // 光的 42% 半徑處就到最遠的角
+    const glow = document.createElement('div'); glow.id = 'gburst';
+    glow.style.cssText = `left:${cx - D / 2}px;top:${cy - D / 2}px;width:${D}px;height:${D}px;opacity:0;` +
+      `background:radial-gradient(circle closest-side, rgba(${col},1) 0, rgba(${col},.9) 10%, rgba(${col},.68) 22%, rgba(${col},.42) 36%, ` +
+      `rgba(${col},.2) 52%, rgba(${col},.07) 70%, rgba(${col},0) 100%)`;
+    const veil = document.createElement('div'); veil.id = 'gveil';
+    veil.style.cssText = 'position:fixed;inset:0;z-index:399;pointer-events:none;';
+    document.body.append(veil, glow);
+    const s0 = 70 / D;                           // 起點：直徑約 70px 的柔光點（看起來比實心圓點小，因為邊是淡的）
+    const fog = (b, a) => ({ backdropFilter: `blur(${b}px)`, webkitBackdropFilter: `blur(${b}px)`, backgroundColor: `rgba(${col},${a})` });
+    // 分頁在背景時動畫會暫停：最多等這麼久就照樣往下走，不會卡在半途
+    const done = (a, ms) => Promise.race([a.finished, new Promise(res => setTimeout(res, ms))]);
+    try {
+      const ease = 'cubic-bezier(.45,0,.25,1)';
+      glow.animate([
+        { transform: `scale(${s0})`, opacity: .75 },
+        { transform: `scale(${s0 * 1.8})`, opacity: 1, offset: .2 },
+        { transform: 'scale(1)', opacity: 1 },
+      ], { duration: 1100, easing: ease, fill: 'forwards' });
+      const a2 = veil.animate([fog(0, 0), Object.assign(fog(4, .06), { offset: .35 }), Object.assign(fog(12, .45), { offset: .75 }), fog(20, 1)],
+        { duration: 1100, easing: ease, fill: 'forwards' });
+      await done(a2, 1600);
+      await atPeak();
+      await new Promise(res => { requestAnimationFrame(() => requestAnimationFrame(res)); setTimeout(res, 120); });
+      glow.animate([{ transform: 'scale(1)', opacity: 1 }, { transform: 'scale(1.25)', opacity: 0 }], { duration: 900, easing: 'ease-out', fill: 'forwards' });
+      await done(veil.animate([fog(20, 1), Object.assign(fog(10, .35), { offset: .45 }), fog(0, 0)], { duration: 900, easing: 'ease-out', fill: 'forwards' }), 1400);
+    } catch (e) { try { await atPeak(); } catch (e2) {} }
+    glow.remove(); veil.remove(); bursting = false;
+  }
+  // 同步後有變動時重畫，但停在原本看的那一張
+  async function rerenderKeep() {
+    const u = items[Math.round(pos)] && items[Math.round(pos)].uid;
+    await render();
+    const i = u ? items.findIndex(x => x.uid === u) : -1;
+    if (i >= 0) { pos = target = i; layout(); }
+  }
+  function openGalleryNow() { root.classList.add('on'); const p = setMode(gmode); sync(); startAmbient(); return p; }
+  function closeGalleryNow() { closeView(); hideMenu(); root.classList.remove('on'); }
+  // 從 SurrealLens 進 Gallery、回到 SurrealLens 都有光的過場：白 Gallery＝白光，黑 Gallery＝黑光
+  const galleryLight = () => gmode === 'white' ? '255,255,255' : '0,0,0';
+  function openGallery() {
+    lightBurst(galleryLight(), () => { if (gmode === 'white') camReset(-520); return openGalleryNow(); });
+  }
+  function closeGallery() {
+    if ($('gview').classList.contains('on')) { closeGalleryNow(); return; }
+    lightBurst(galleryLight(), () => closeGalleryNow());
+  }
+
+  // ---- 黑色：右鍵（手機長按）刪除 ----
+  let menuIt = null, pressTimer = 0;
+  function showMenu(x, y, it) {
+    menuIt = it; const m = $('gmenu'); m.hidden = false;
+    m.style.left = Math.max(6, Math.min(x, innerWidth - 140)) + 'px';
+    m.style.top = Math.max(6, Math.min(y, innerHeight - 56)) + 'px';
+  }
+  function hideMenu() { $('gmenu').hidden = true; menuIt = null; clearTimeout(pressTimer); }
+  $('gmenuDel').addEventListener('click', async () => {
+    const it = menuIt; hideMenu();
+    if (!it || !confirm('Delete this from the Gallery? This can’t be undone.')) return;
+    try { await deleteItem(it); } catch (e) { toast('Could not delete it.', 3000); return; }
+    render(Math.max(0, Math.min(Math.round(pos), items.length - 2)));
+  });
+  addEventListener('pointerdown', e => { if (!$('gmenu').hidden && !e.target.closest('#gmenu')) hideMenu(); }, true);
+  // iOS 沒有右鍵事件：手指按住不動 0.65 秒，也跳出同一個選單
+  stage.addEventListener('pointerdown', e => {
+    if (e.pointerType !== 'touch') return;
+    const sx = e.clientX, sy = e.clientY;
+    clearTimeout(pressTimer);
+    pressTimer = setTimeout(() => {
+      let c = null;
+      if (GL.on) { const gi = glPick(sx, sy); c = gi >= 0 ? cards[gi] : null; }
+      else { const el = document.elementFromPoint(sx, sy); c = el && el.closest && el.classList.contains('gc') ? cards.find(k => k.el === el) : null; }
+      if (c) { dragged = true; showMenu(sx, sy, c.it); }
+    }, 650);
+  });
+  addEventListener('pointermove', e => { if (pressTimer && drag && Math.abs(e.clientX - drag.x) > 8) clearTimeout(pressTimer); });
+  addEventListener('pointerup', () => clearTimeout(pressTimer));
+
+  // ---- 白色：舊作品，同一批照片依目前標籤分數重新分布成前景／背景的單螢幕空間畫廊 ----
+  // 資料：old_scores.json（每張圖對十個標籤的百分比，由我逐張看過後標的前三名；其餘為 0）。圖在 old1/、old2/。
+  // 版面用低差異序列（Halton）＋固定雜湊做出穩定、可重現、但看起來自由散落的構圖——不是 Math.random()：
+  // 同一個視窗尺寸、同一個標籤，每次重畫位置都一樣；換標籤或換視窗尺寸才會跟著變，並以過渡動畫平滑移動過去。
+  let wdata = null, wsel = null, wcards = [], wlabelEls = [], wsig = null, wurls = [];
+  async function loadWhite() {
+    if (wdata) return wdata;
+    // 直接開檔案（file://）時瀏覽器不准 fetch 本機 json，所以另附 old_scores.js 當備援
+    try { wdata = await (await fetch('old_scores.json')).json(); } catch (e) { wdata = window.OLD_SCORES || { labels: [], items: [] }; }
+    return wdata;
+  }
+  const top3Of = it => [...it.p.keys()].filter(i => it.p[i] > 0).sort((a, b) => it.p[b] - it.p[a]).slice(0, 3);
+
+  // 十個標籤散布的位置（畫面寬高的比例，手工排在邊緣與角落，中間留給照片），位置本身不隨點擊跳動
+  const LABEL_POS = [
+    { x: .13, y: .11 }, { x: .39, y: .07 }, { x: .66, y: .10 }, { x: .89, y: .22 },
+    { x: .92, y: .50 }, { x: .85, y: .80 }, { x: .58, y: .92 }, { x: .30, y: .93 },
+    { x: .09, y: .77 }, { x: .05, y: .42 },
+  ];
+  const ALL_POS = { x: .06, y: .15 };
+
+  function hash01(n) { const x = Math.sin(n * 12.9898) * 43758.5453; return x - Math.floor(x); }
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const clamp01 = v => Math.max(0, Math.min(1, v));
+  const clampRange = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+  async function renderWhite() {
+    const d = await loadWhite();
+    const canvas = $('wcanvas'), labelsHost = $('wlabels');
+    // 新作品（黑 Gallery 裡的照片，用生成圖）：每次打開都重建，才會包含剛存的、剛同步來的、剛刪掉的
+    let fresh = [];
+    try { fresh = (await list()).filter(x => x.kind === 'photo'); } catch (e) {}
+    const noP = WHITE_IDS.map(() => 0);   // 舊的、沒有分數的照片：不符合任何標籤，放在背景
+    const sig = fresh.map(x => x.id + ':' + (x.p || noP).join(',')).join('|');
+    if (sig !== wsig) {                   // 只有新作品有增減／分數變了才重建，否則保留現有版面
+      wsig = sig; wcards = [];
+      wurls.forEach(u => URL.revokeObjectURL(u)); wurls = [];
+    }
+    if (!wcards.length) {
+      const freshCards = [];
+      for (const x of fresh) {
+        let blob = x.thumb;
+        if (!blob) { try { const bl = await blobsOf(x.id); blob = bl && bl.result; } catch (e) {} }
+        if (!blob) continue;
+        const u = URL.createObjectURL(blob); wurls.push(u);
+        freshCards.push({ f: u, p: Array.isArray(x.p) && x.p.length === 10 ? x.p : noP, item: x });
+      }
+      canvas.textContent = ''; labelsHost.textContent = ''; wlabelEls = [];
+      if (!freshCards.length && !d.items.length) { canvas.innerHTML = '<p class="gsub" style="padding:24px clamp(18px,5vw,60px)">The earlier works could not be loaded here.</p>'; return; }
+      const mkLabel = (text, k, pos) => {
+        const b = document.createElement('button'); b.className = 'wlabel'; b.textContent = text; b.dataset.k = k;
+        b.addEventListener('click', () => selectLabel(k === 'all' ? null : (wsel === +k ? null : +k)));
+        labelsHost.appendChild(b); wlabelEls.push(b);
+      };
+      mkLabel('All', 'all', ALL_POS);
+      d.labels.forEach((l, i) => mkLabel(l.name, i, LABEL_POS[i] || { x: .5, y: .5 }));
+      [...freshCards, ...d.items].forEach((it, i) => {
+        const el = document.createElement('div'); el.className = 'wc';
+        const tags = top3Of(it).map(k => `<span>${d.labels[k].name} ${it.p[k]}%</span>`).join('');
+        // 呼吸的節奏、幅度、起點每張不同（固定雜湊，不是亂數，重畫時一樣）
+        const bd = (6 + hash01(i * 19 + 7) * 5).toFixed(2), bdl = (-hash01(i * 23 + 1) * 10).toFixed(2);
+        const bx = ((hash01(i * 29 + 3) - .5) * 10).toFixed(1), by = (-3 - hash01(i * 31 + 5) * 6).toFixed(1);
+        el.innerHTML = `<div class="wfl" style="--bd:${bd}s;--bdl:${bdl}s;--bx:${bx}px;--by:${by}px"><img alt="" src="${it.f}" decoding="async"><div class="tags">${tags}</div></div>`;
+        el.addEventListener('click', () => it.item ? view(it.item) : viewOld(it, d));
+        const top = top3Of(it)[0];
+        const c = { it, el, ar: 1, top: top == null ? '' : d.labels[top].name };
+        // 讀到照片真正的長寬比後重排一次，才能保證散開但不重疊
+        const img = el.querySelector('img');
+        const gotAr = () => { if (img.naturalWidth) { c.ar = img.naturalHeight / img.naturalWidth; relayoutSoon(); } };
+        if (img.complete) gotAr(); else img.addEventListener('load', gotAr, { once: true });
+        el._c = c;
+        canvas.appendChild(el); wcards.push(c);
+      });
+    }
+    syncBar(); layoutWhite();
+  }
+  function syncBar() {
+    wlabelEls.forEach(b => {
+      const k = b.dataset.k;
+      const on = wsel == null ? k === 'all' : (k !== 'all' && +k === wsel);
+      b.classList.toggle('on', on);
+    });
+  }
+  function selectLabel(k) { wsel = k; syncBar(); layoutWhite(); camReset(); }   // 換標籤：照片滑到新位置，畫面回到最左邊（分數最高的那幾張）
+
+  // ---- 2.5D 鏡頭 ----
+  // 一頁放完全部照片，不用左右移。#gwhite 是透視鏡頭，#wcanvas 是場景：每張照片依分數放在不同深度 z（越高越前、看起來越大）。
+  // 透視會把後面的東西往畫面中心縮，所以先把照片中心往外補回去，讓平面構圖（位置）不變，只有大小跟著深度變。
+  // 滾輪往前推＝鏡頭往前（放大），往後＝拉遠；左鍵拖＝平移（放大後看邊邊用）。
+  // CAM_HOME：預設的鏡頭位置——已經往前推進去一段（使用者選的狀態：一進來就是放大的，往後滾才看到全部）
+  const PERSP = 1200, CAM_MIN = -600, CAM_MAX = 860, CAM_HOME = 580, CAM_EXTRA = 0;   // 作品集版：預設就是這個大小（使用者指定的理想大小）；嵌在頁面裡時滾輪不縮放，留給翻頁
+  let camZ = 0, camT = 0, panX = 0, panY = 0, panTX = 0, panTY = 0, camRaf = 0;
+  const arOf = c => Math.max(.4, Math.min(2.2, c.ar || 1));
+  // x, y, w 是「鏡頭在預設位置（CAM_HOME）時，這張照片在螢幕上的位置與大小」。
+  // 換算回 3D：深度 z 的照片在預設鏡頭下會被放大 P/(P−z−HOME) 倍、往中心外推，所以位置和寬度都先乘回 k。
+  // 這樣預設畫面裡前景、背景都均勻鋪滿；推近時前景往外散得快、背景慢（有景深），背景不會只縮在中間。
+  function place(c, x, y, w, z, op, Wc, Hc) {
+    const ar = arOf(c), ox = Wc / 2, oy = Hc / 2, k = (PERSP - z - CAM_HOME) / PERSP;
+    const wl = w * k, hl = wl * ar;
+    const cx = ox + (x + w / 2 - ox) * k, cy = oy + (y + w * ar / 2 - oy) * k;
+    c.x3 = cx; c.y3 = cy; c.z = z; c.w = wl; c.op = op; c.mf = -1;
+    c.el.style.width = wl.toFixed(1) + 'px';
+    c.el.style.transform = `translate3d(${Math.round(cx - wl / 2)}px,${Math.round(cy - hl / 2)}px,${Math.round(z)}px)`;
+    cardsKick();
+  }
+  // ---- 每張照片的「狀態」：靠近鏡頭淡掉、滑鼠靠近放大 ----
+  // 放大：滑鼠方圓 MAG_R 內，越近越大，最近那張約 MAG_W 寬，並往前推到所有照片前面（3D 裡用深度決定誰在上面，不靠 z-index）。
+  // 選了標籤時，不屬於這個標籤的照片（半透明那些）不放大。
+  const MAG_R = 190, MAG_W = 300;
+  let cardsRaf = 0, magX = 0, magY = 0, magOn = false;
+  function updateCards() {
+    cardsRaf = 0;
+    if ($('wcanvas').classList.contains('flow')) return;
+    const g = $('gwhite'), Wc = g.clientWidth, Hc = g.clientHeight;
+    for (const c of wcards) {
+      if (c.z == null) continue;
+      const ez = c.z + camZ;
+      const fade = ez < 880 ? 1 : Math.max(0, 1 - (ez - 880) / 220);   // 快穿過鏡頭的淡掉
+      let f = 0;
+      if (magOn && c.op >= 1 && fade > .5) {
+        const pf = PERSP / (PERSP - ez);
+        const sx = Wc / 2 + (c.x3 + panX - Wc / 2) * pf, sy = Hc / 2 + (c.y3 + panY - Hc / 2) * pf;
+        f = Math.max(0, 1 - Math.hypot(sx - magX, sy - magY) / MAG_R); f = f * f * (3 - 2 * f);
+      }
+      let tf = '';
+      if (f > .001) {
+        const pf = PERSP / (PERSP - ez);
+        const S = 1 + (Math.max(1.4, MAG_W / (c.w * pf)) - 1) * f;          // 想要的總放大倍數
+        const dz = Math.min(f * Math.max(40, 380 - c.z), PERSP * .78 - ez); // 往前推的距離
+        const grow = (PERSP - ez) / (PERSP - ez - dz);                     // 往前推本身就會變大，扣掉
+        tf = `translateZ(${dz.toFixed(1)}px) scale(${(S / grow).toFixed(3)})`;
+      }
+      const op = (c.op * fade).toFixed(3), pe = fade < .15 ? 'none' : '';
+      if (tf !== c.tf) { c.tf = tf; c.el.firstChild.firstChild.style.transform = tf; }
+      if (op !== c.opS) { c.opS = op; c.el.style.opacity = op; }
+      if (pe !== c.pe) { c.pe = pe; c.el.style.pointerEvents = pe; }
+    }
+  }
+  const cardsKick = () => { if (!cardsRaf) cardsRaf = requestAnimationFrame(updateCards); };
+  function clampPanT() {
+    // 平常幾乎不用移；鏡頭推得越前，可以平移的範圍越大
+    const g = $('gwhite');
+    const mx = 40 + Math.max(0, camT) / PERSP * g.clientWidth * .9, my = 30 + Math.max(0, camT) / PERSP * g.clientHeight * .9;
+    panTX = Math.max(-mx, Math.min(mx, panTX)); panTY = Math.max(-my, Math.min(my, panTY));
+  }
+  function applyCam() {
+    const cv = $('wcanvas');
+    if (cv.classList.contains('flow')) { cv.style.transform = ''; return; }
+    cv.style.transform = `translate3d(${panX.toFixed(1)}px,${panY.toFixed(1)}px,${camZ.toFixed(1)}px)`;
+    cardsKick();
+  }
+  function camTick() {
+    camRaf = 0;
+    const k = .13;
+    camZ += (camT - camZ) * k; panX += (panTX - panX) * k; panY += (panTY - panY) * k;
+    if (Math.abs(camT - camZ) < .4) camZ = camT;
+    if (Math.abs(panTX - panX) < .3) panX = panTX;
+    if (Math.abs(panTY - panY) < .3) panY = panTY;
+    applyCam();
+    if (camZ !== camT || panX !== panTX || panY !== panTY) camRaf = requestAnimationFrame(camTick);
+  }
+  const camKick = () => { if (!camRaf) camRaf = requestAnimationFrame(camTick); };
+  // 換標籤／剛進來：鏡頭回到預設位置（CAM_HOME）。fromZ 給一個起點深度，就會從那裡緩緩推過來（進場效果）
+  function camReset(fromZ) {
+    camT = CAM_HOME + CAM_EXTRA; panTX = panTY = 0;
+    if (fromZ != null) camZ = fromZ;
+    camKick();
+  }
+  // 左鍵按住拖曳：平移，放開後順勢再滑一段
+  let pdrag = null, pmoved = false;
+  $('gwhite').addEventListener('pointerdown', e => {
+    if (e.button !== 0 || $('wcanvas').classList.contains('flow') || e.target.closest('.wlabel')) return;
+    pdrag = { x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY, t: performance.now(), vx: 0, vy: 0 };
+    pmoved = false;
+  });
+  addEventListener('pointermove', e => {
+    if (!pdrag) return;
+    if (!pmoved && Math.hypot(e.clientX - pdrag.x, e.clientY - pdrag.y) < 5) return;   // 小於 5px 當作點擊
+    pmoved = true;
+    const k = (PERSP - camZ) / PERSP;            // 讓深度 0 的那層剛好跟著滑鼠走
+    const dx = (e.clientX - pdrag.lx) * k, dy = (e.clientY - pdrag.ly) * k, now = performance.now(), dt = Math.max(1, now - pdrag.t);
+    pdrag.vx = pdrag.vx * .6 + dx / dt * .4; pdrag.vy = pdrag.vy * .6 + dy / dt * .4;
+    pdrag.lx = e.clientX; pdrag.ly = e.clientY; pdrag.t = now;
+    panTX += dx; panTY += dy; clampPanT();
+    panX = panTX; panY = panTY; applyCam();      // 拖的時候手到哪畫面到哪
+  });
+  addEventListener('pointerup', () => {
+    if (!pdrag) return;
+    const d = pdrag; pdrag = null;
+    if (!pmoved) return;
+    if (performance.now() - d.t < 80) { panTX += d.vx * 260; panTY += d.vy * 260; clampPanT(); camKick(); }   // 甩一下會再滑一段
+  });
+  // 拖曳完放開時，不要順便打開放開位置的那張圖
+  $('gwhite').addEventListener('click', e => { if (pmoved) { e.stopPropagation(); e.preventDefault(); pmoved = false; } }, true);
+  $('gwhite').addEventListener('dragstart', e => e.preventDefault());
+  // 滾輪：往前推＝鏡頭往前（放大），往後＝拉遠
+  $('gwhite').addEventListener('wheel', e => {
+    if ($('wcanvas').classList.contains('flow')) return;
+    if (window.parent !== window) return;   // 嵌在作品集裡：不縮放，滾輪交給外面的頁面翻頁
+    e.preventDefault();
+    const m = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? 400 : 1;
+    camT = Math.max(CAM_MIN, Math.min(CAM_MAX, camT - e.deltaY * m * .9));
+    clampPanT(); camKick();
+  }, { passive: false });
+  // 白色十字游標：跟著滑鼠，停在照片上時旁邊顯示這張照片最高的標籤
+  const wcur = $('wcursor');
+  $('gwhite').addEventListener('pointermove', e => {
+    if (e.pointerType !== 'mouse' || $('wcanvas').classList.contains('flow')) return;
+    const r = $('gwhite').getBoundingClientRect();
+    wcur.style.transform = `translate3d(${e.clientX - r.left}px,${e.clientY - r.top}px,0)`;
+    magX = e.clientX - r.left; magY = e.clientY - r.top; magOn = true; cardsKick();
+    wcur.classList.add('on');
+    const card = e.target.closest && e.target.closest('.wc'), c = card && card._c;
+    const txt = c ? c.top : '';
+    if (txt) wcur.firstChild.textContent = txt;
+    wcur.classList.toggle('lab', !!txt);
+  });
+  $('gwhite').addEventListener('pointerleave', () => { wcur.classList.remove('on', 'lab'); magOn = false; cardsKick(); });
+  let relayoutT = 0;
+  function relayoutSoon() { clearTimeout(relayoutT); relayoutT = setTimeout(() => { if (root.classList.contains('on') && gmode === 'white') layoutWhite(); }, 160); }
+
+  function layoutWhite() {
+    const host = $('gwhite'), Wc = host.clientWidth, Hc = host.clientHeight;
+    if (!Wc || !Hc || !wcards.length) return;
+    const small = Wc < 760;
+    $('wlabels').classList.toggle('row', small);
+    $('wcanvas').classList.toggle('flow', small);
+    host.classList.toggle('flowing', small);
+    if (small) { layoutLabelsFlow(); layoutWhiteMobile(); return; }
+    layoutLabelsScattered(Wc, Hc);
+    layoutWhiteDesktop(Wc, Hc);
+    applyCam();
+  }
+
+  function layoutLabelsScattered(Wc, Hc) {
+    wlabelEls.forEach(b => {
+      const pos = b.dataset.k === 'all' ? ALL_POS : (LABEL_POS[+b.dataset.k] || { x: .5, y: .5 });
+      b.style.transform = `translate(${Math.round(pos.x * Wc)}px,${Math.round(pos.y * Hc)}px)`;
+    });
+  }
+  function layoutLabelsFlow() { wlabelEls.forEach(b => { b.style.transform = ''; }); }
+
+  // 一頁的自由散佈（2.5D）：照片小、位置完全打散，沒有欄也沒有排，一個畫面就放完，不用左右移。
+  // 做法（best-candidate）：每張照片試 28 個候選位置（固定雜湊，不是亂數，重畫時一樣），
+  // 選「跟已經放好的照片重疊最少」的那一個——空間夠時就不重疊，擠的時候只會稍微疊到一點，看起來像隨手散落。
+  // 深度 z：越前面看起來越大、蓋在上面。
+  //  · All：深度、大小錯落，偶爾有一張比較大。
+  //  · 選了標籤：符合的照片分數越高越往前、越大；完全不符合的退到最深處、半透明，而且盡量避開符合的照片。
+  function layoutWhiteDesktop(Wc, Hc) {
+    const topPad = Math.round(Math.max(60, Hc * .09)), botPad = Math.round(Math.max(36, Hc * .06));
+    const areaH = Math.max(160, Hc - topPad - botPad);
+    // 以下的位置、大小都是「預設鏡頭下在螢幕上看到的」（見 place）
+    const x0 = Math.round(Wc * .1);              // 左右留白一樣大
+    const spanW = Wc - x0 * 2;
+    const base = Math.min(areaH * .08, Wc * .042);  // 一般照片在預設畫面裡的寬（小；滑鼠靠近時再放大來看）
+    const placed = [];
+    let k = 0;
+    const overlap = (a, b) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+    // lo/hi：這張照片可以落在畫布的哪一段（0…1）；against：要避開哪些已放好的照片
+    function drop(c, w, lo, hi, z, op, against) {
+      const ar = Math.max(.4, Math.min(2.2, c.ar || 1)), h = w * ar, kk = k++;
+      let best = null, bestS = Infinity;
+      for (let t = 0; t < 28; t++) {
+        const fx = lerp(lo, hi, hash01(kk * 131 + t * 17 + 1)), fy = hash01(kk * 97 + t * 29 + 7);
+        const r = { x: x0 + fx * Math.max(0, spanW - w), y: topPad + fy * Math.max(0, areaH - h), w, h };
+        let s = 0;
+        for (const p of against) s += overlap(r, p);
+        if (s < bestS) { bestS = s; best = r; if (s === 0 && t > 3) break; }
+      }
+      placed.push(best);
+      place(c, best.x, best.y, w, z, op, Wc, Hc);
+      return best;
+    }
+    if (wsel == null) {
+      const n = wcards.length;
+      wcards.forEach((c, i) => {
+        const u = hash01(i * 13 + 9);
+        const zn = hash01(i * 17 + 4), z = lerp(-380, 140, zn);
+        const w = base * lerp(.7, 1.3, zn) * (u > .9 ? lerp(1.5, 1.9, (u - .9) * 10) : lerp(.6, 1.15, u / .9));   // 越前面越大；一成照片比較大
+        drop(c, w, 0, 1, z, 1, placed);
+      });
+    } else {
+      const fg = wcards.filter(c => c.it.p[wsel] > 0).sort((a, b) => b.it.p[wsel] - a.it.p[wsel]);
+      const bg = wcards.filter(c => !(c.it.p[wsel] > 0));
+      fg.forEach(c => {
+        const s = Math.max(.15, c.it.p[wsel] / 100);
+        drop(c, base * lerp(.9, 1.9, s), 0, 1, lerp(-150, 300, s), 1, placed);   // 分數越高越大、越往前
+      });
+      bg.forEach((c, i) => {
+        // 退到最深處、小、半透明，但同樣鋪滿整個畫面（推近時才不會只縮在中間）
+        drop(c, base * lerp(.4, .62, hash01(i * 5 + 1)), 0, 1, -760 - hash01(i * 13 + 2) * 240, .35, placed);
+      });
+    }
+    clampPanT(); camKick();
+  }
+  // 窄螢幕：放回簡單、可捲動、觸控友善的排列——符合標籤的在前，其餘在後，不套用桌機的空間構圖
+  function layoutWhiteMobile() {
+    const canvas = $('wcanvas');
+    let fg, bg;
+    if (wsel == null) { fg = wcards.slice(); bg = []; }
+    else {
+      fg = wcards.filter(c => c.it.p[wsel] > 0).sort((a, b) => b.it.p[wsel] - a.it.p[wsel]);
+      bg = wcards.filter(c => c.it.p[wsel] === 0);
+    }
+    [...fg, ...bg].forEach(c => {
+      c.z = null; c.tf = c.opS = c.pe = undefined; c.el.firstChild.firstChild.style.transform = '';
+      c.el.style.pointerEvents = '';
+      c.el.style.width = ''; c.el.style.transform = ''; c.el.style.zIndex = '';
+      c.el.style.opacity = wsel != null && bg.includes(c) ? '.4' : '1';
+      canvas.appendChild(c.el);
+    });
+    applyCam();
+  }
+  addEventListener('resize', () => { if (root.classList.contains('on') && gmode === 'white') layoutWhite(); });
+  $('galleryMode').addEventListener('click', () => burstTo(gmode === 'dark' ? 'white' : 'dark'));
+
+  function viewOld(it, d) {
+    closeView();
+    const bar = $('gvBar'); bar.textContent = '';
+    $('gvStage').innerHTML = `<img alt="" src="${it.f}">`;
+    const cap = document.createElement('div');
+    cap.style.cssText = 'color:#fff;font-size:14px;letter-spacing:.08em;margin-right:8px';
+    cap.textContent = top3Of(it).map(k => `${d.labels[k].name} ${it.p[k]}%`).join('  ·  ');
+    const save = document.createElement('a');
+    save.textContent = 'Save'; save.href = it.f; save.download = it.f.split('/')[1];
+    save.style.cssText = 'padding:8px 16px;border-radius:999px;background:rgba(255,255,255,.14);color:#fff;font-size:13px;text-decoration:none';
+    bar.append(cap, save);
+    $('gview').classList.add('on');
+  }
+
+  // 滾輪（觸控板橫滑也可以）：最新在最左，往下 = 看更舊的（圖片往左移）
+  stage.addEventListener('wheel', e => {
+    if ($('gview').classList.contains('on')) return;
+    e.preventDefault();
+    const k = e.deltaMode === 1 ? 30 : 1;
+    const v = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY * k : e.deltaX * k;
+    target = clampPos(target + v * .004);
+    kick(); snapSoon();
+  }, { passive: false });
+  // 滑鼠／手指左右拖
+  let drag = null;
+  stage.addEventListener('pointerdown', e => { if (e.button > 0) return; drag = { x: e.clientX, t: target }; dragged = false; });
+  addEventListener('pointermove', e => {
+    if (!drag) return;
+    const dx = e.clientX - drag.x;
+    if (Math.abs(dx) > 6) dragged = true;
+    if (dragged) { target = clampPos(drag.t - dx / ((GL.on ? GL.cardPx : cardW()) * .8)); kick(); }
+  });
+  addEventListener('pointerup', () => { if (!drag) return; drag = null; if (dragged) snapSoon(); setTimeout(() => { dragged = false; }, 0); });
+  addEventListener('keydown', e => {
+    if (!root.classList.contains('on') || $('gview').classList.contains('on')) return;
+    if (e.key === 'ArrowLeft') { target = clampPos(Math.round(target) - 1); kick(); }
+    else if (e.key === 'ArrowRight') { target = clampPos(Math.round(target) + 1); kick(); }
+    else if (e.key === 'Enter' && items[Math.round(pos)]) view(items[Math.round(pos)]);
+  });
+  // WebGL 版：卡片不是 DOM 元素，點擊／右鍵用射線判斷點到哪一張
+  stage.addEventListener('click', e => {
+    if (!GL.on || dragged) return;
+    const i = glPick(e.clientX, e.clientY); if (i < 0) return;
+    if (Math.round(pos) === i) view(items[i]); else { target = i; kick(); }
+  });
+  stage.addEventListener('contextmenu', e => {
+    if (!GL.on) return;
+    const i = glPick(e.clientX, e.clientY); if (i < 0) return;
+    e.preventDefault(); showMenu(e.clientX, e.clientY, items[i]);
+  });
+  addEventListener('resize', () => { if (root.classList.contains('on')) layout(); });
+
+  // ---- 黑 Gallery 自動展示：一打開就以固定速度由右向左慢慢換照片（往較舊的作品）----
+  // 滑鼠移過去不會停；只有正在拖、正在滾動（loop 在跑）、開著大圖或刪除選單時暫停，放開後從當下位置繼續走。
+  // 走到最後一張停 2.5 秒，再緩緩回到第一張重新開始。
+  const DRIFT_SPEED = 1 / 4.5;    // 每秒移動幾張（約 4.5 秒一張）
+  let ambRaf = 0, ambLast = 0, endAt = 0, returning = false;
+  let reduceMotion = false; try { reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) {}
+  function ambient(now) {
+    ambRaf = 0;
+    if (!root.classList.contains('on')) { returning = false; return; }
+    const dt = Math.min(now - (ambLast || now), 50) / 1000; ambLast = now;
+    const active = gmode === 'dark' && !$('gview').classList.contains('on') && items.length > 0;
+    if (active && !reduceMotion) {
+      BREATH.t = now / 1000;
+      const free = !drag && !raf && $('gmenu').hidden && items.length > 1;   // 使用者正在拖／滾時讓給他
+      if (free) {
+        const last = items.length - 1;
+        if (returning) {
+          pos += (0 - pos) * Math.min(1, dt * 1.6);
+          if (pos < .003) { pos = 0; returning = false; }
+          target = pos;
+        } else if (pos >= last - .0005) {
+          pos = target = last;
+          if (!endAt) endAt = now; else if (now - endAt > 2500) { endAt = 0; returning = true; }
+        } else { pos = target = Math.min(last, pos + dt * DRIFT_SPEED); }
+        layout();
+      }
+    }
+    ambRaf = requestAnimationFrame(ambient);
+  }
+  function startAmbient() { endAt = 0; returning = false; if (!ambRaf) { ambLast = 0; ambRaf = requestAnimationFrame(ambient); } }
+  // 使用者自己拖、滾、按方向鍵時，取消「回到第一張」的途中動作，之後從他停下的地方繼續往左走
+  ['pointerdown', 'wheel', 'keydown'].forEach(t => addEventListener(t, () => { if (root.classList.contains('on')) { endAt = 0; returning = false; } }, { passive: true, capture: true }));
+
+
+  // ---- 一次下載「生成前 + 生成後」（打包成一個 zip，瀏覽器只會跳一次下載）----
+  // zip 用最簡單的「不壓縮」格式，自己寫，不靠外部程式庫；圖片本來就壓縮過，壓了也不會小。
+  const CRC_TAB = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+  const crc32 = u8 => { let c = 0xFFFFFFFF; for (let i = 0; i < u8.length; i++) c = CRC_TAB[(c ^ u8[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+  async function makeZip(files) {                              // files: [{ name, blob }]
+    const enc = new TextEncoder(), parts = [], central = [], d = new Date();
+    const dt = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate(), tm = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1);
+    let offset = 0;
+    for (const f of files) {
+      const data = new Uint8Array(await f.blob.arrayBuffer()), name = enc.encode(f.name), crc = crc32(data);
+      const lh = new DataView(new ArrayBuffer(30));
+      lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true); lh.setUint16(8, 0, true);
+      lh.setUint16(10, tm, true); lh.setUint16(12, dt, true); lh.setUint32(14, crc, true); lh.setUint32(18, data.length, true); lh.setUint32(22, data.length, true);
+      lh.setUint16(26, name.length, true); lh.setUint16(28, 0, true);
+      parts.push(lh.buffer, name, data);
+      const ch = new DataView(new ArrayBuffer(46));
+      ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true); ch.setUint16(8, 0x0800, true); ch.setUint16(10, 0, true);
+      ch.setUint16(12, tm, true); ch.setUint16(14, dt, true); ch.setUint32(16, crc, true); ch.setUint32(20, data.length, true); ch.setUint32(24, data.length, true);
+      ch.setUint16(28, name.length, true); ch.setUint32(42, offset, true);
+      central.push(ch.buffer, name);
+      offset += 30 + name.length + data.length;
+    }
+    const csize = central.reduce((a, b) => a + b.byteLength, 0);
+    const end = new DataView(new ArrayBuffer(22));
+    end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true); end.setUint32(12, csize, true); end.setUint32(16, offset, true);
+    return new Blob([...parts, ...central, end.buffer], { type: 'application/zip' });
+  }
+  const stampOf = t => { const d = new Date(t), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`; };
+  const extOf = blob => (blob.type.split('/')[1] || 'jpg').replace('jpeg', 'jpg').split(';')[0];
+  // 一張作品要打包的檔案：before = 原照片、after = 生成圖（有分析圖就一起放）；放在以時間命名的資料夾裡
+  function pairFiles(it, bl, prefix) {
+    const dir = (prefix || '') + stampOf(it.createdAt) + '/', out = [];
+    if (bl.original) out.push({ name: dir + 'before.' + extOf(bl.original), blob: bl.original });
+    if (bl.result) out.push({ name: dir + 'after.' + extOf(bl.result), blob: bl.result });
+    if (bl.analysis) out.push({ name: dir + 'analysis.' + extOf(bl.analysis), blob: bl.analysis });
+    return out;
+  }
+  function saveBlob(blob, name) {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 8000);
+  }
+  // 整個黑畫廊（所有照片作品）一次下載
+  let zipBusy = false;
+  $('galleryZip').addEventListener('click', async () => {
+    if (zipBusy) return;
+    const photos = items.filter(x => x.kind !== 'video');
+    if (!photos.length) return toast('There are no photos in the Gallery yet.', 3000);
+    zipBusy = true; const btn = $('galleryZip'), label = btn.textContent;
+    try {
+      const files = [];
+      for (let i = 0; i < photos.length; i++) {
+        btn.textContent = `Preparing ${i + 1}/${photos.length}…`;
+        const bl = await blobsOf(photos[i].id); if (bl) files.push(...pairFiles(photos[i], bl));
+      }
+      if (!files.length) return toast('Nothing to download.', 3000);
+      btn.textContent = 'Zipping…';
+      saveBlob(await makeZip(files), `surreallens-gallery-${stampOf(Date.now())}.zip`);
+      toast(`Downloaded ${photos.length} works (before + after).`, 3500);
+    } catch (e) { console.warn('gallery zip failed', e); toast('Could not make the zip.', 4000); }
+    btn.textContent = label; zipBusy = false;
+  });
+
+  // ---- Dream-work Reading（佛洛伊德夢的運作）：手動觸發，結果存在作品紀錄的 dream 欄位，不動其他資料 ----
+  const DREAM_LEFT = [['manifest', 'Manifest · 顯義'], ['latent', 'Latent · 隱義']];
+  const DREAM_RIGHT = [['condensation', 'Condensation · 凝縮'], ['displacement', 'Displacement · 移置'], ['interpretation', 'Reading · 畫面閱讀']];
+  const dreaming = new Set();
+  async function saveDream(id, dream) {
+    const d = await open(), store = d.transaction('items', 'readwrite');
+    const rec = await req(store.objectStore('items').get(id)); if (!rec) return;
+    rec.dream = dream; store.objectStore('items').put(rec); await done(store);
+  }
+  async function smallJpeg(blob) {
+    const im = await blobImage(blob), s = Math.min(1, 1024 / Math.max(im.naturalWidth, im.naturalHeight));
+    const c = document.createElement('canvas'); c.width = Math.round(im.naturalWidth * s); c.height = Math.round(im.naturalHeight * s);
+    c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+    return c.toDataURL('image/jpeg', .85);
+  }
+  function renderDream(it, bl) {
+    const stage = $('gvStage'), img = stage.querySelector('img'); if (!img) return;
+    stage.classList.add('reading');
+    const L = document.createElement('div'), R = document.createElement('div'); L.className = 'gvL'; R.className = 'gvR';
+    stage.insertBefore(L, img); stage.appendChild(R);
+    const alive = () => L.isConnected;
+    const sect = (box, [k, t], dr) => {
+      const s = document.createElement('section'), h = document.createElement('h4'), p = document.createElement('p');
+      h.textContent = t; p.textContent = dr[k] || ''; if (k === 'interpretation') p.className = 'hl';
+      s.append(h, p); box.appendChild(s);
+    };
+    function paint(msg) {
+      L.textContent = ''; R.textContent = '';
+      const dr = it.dream && it.dream.reading;
+      if (dr) {
+        DREAM_LEFT.forEach(x => sect(L, x, dr)); DREAM_RIGHT.forEach(x => sect(R, x, dr));
+        const b = document.createElement('button'); b.className = 'gvdream quiet'; b.textContent = 'Regenerate Reading';
+        b.disabled = dreaming.has(it.id); b.addEventListener('click', () => run(b)); R.appendChild(b);
+      } else {
+        const b = document.createElement('button'); b.className = 'gvdream'; b.textContent = dreaming.has(it.id) ? 'Reading…' : 'Analyze Picture';
+        b.disabled = dreaming.has(it.id); b.addEventListener('click', () => run(b)); L.appendChild(b);
+      }
+      if (msg) { const n = document.createElement('div'); n.className = 'gvnote'; n.textContent = msg; (it.dream ? R : L).appendChild(n); }
+    }
+    async function run(btn) {
+      if (dreaming.has(it.id)) return;
+      if (it.dream && !confirm('Read this picture again? It uses the service once more.')) return;
+      dreaming.add(it.id); btn.disabled = true; btn.textContent = 'Reading…';
+      try {
+        const body = JSON.stringify({ original: await smallJpeg(bl.original), result: await smallJpeg(bl.result) });
+        const r = await photoFetch('/v1/reading', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body }, 120000);
+        it.dream = { reading: r.reading, model: r.model, cost: r.cost, at: Date.now() };
+        await saveDream(it.id, it.dream);
+        dreaming.delete(it.id); if (alive()) paint();
+      } catch (e) {
+        dreaming.delete(it.id); if (alive()) paint('Could not read this picture: ' + (e && e.message || e));
+      }
+    }
+    paint();
+  }
+
+  // ---- 檢視 ----
+  let viewUrls = [], cur = null;
+  function closeView() {
+    $('gview').classList.remove('on');
+    $('gvStage').textContent = '';
+    viewUrls.forEach(u => URL.revokeObjectURL(u)); viewUrls = []; cur = null;
+  }
+  async function view(it) {
+    const bl = await blobsOf(it.id);
+    if (!bl) return toast('This item could not be read.', 3000);
+    cur = { it, bl, tab: null };
+    const bar = $('gvBar'); bar.textContent = '';
+    const tabs = it.kind === 'video'
+      ? [['video', 'Video']]
+      : [['result', 'Reading'], ['original', 'Photo'], ['analysis', 'Analysis']].filter(([k]) => bl[k]);
+    const show = key => {
+      cur.tab = key;
+      const blob = bl[key], u = URL.createObjectURL(blob); viewUrls.push(u);
+      $('gvStage').innerHTML = key === 'video' ? `<video src="${u}" controls playsinline autoplay loop></video>` : `<img alt="" src="${u}">`;
+      bar.querySelectorAll('[data-tab]').forEach(x => x.classList.toggle('on', x.dataset.tab === key));
+      $('gvStage').classList.remove('reading');
+      if (key === 'result' && it.kind !== 'video' && bl.original) renderDream(it, bl);
+    };
+    if (tabs.length > 1) tabs.forEach(([k, label]) => {
+      const x = document.createElement('button'); x.textContent = label; x.dataset.tab = k; x.addEventListener('click', () => show(k)); bar.appendChild(x);
+    });
+    if (tabs.length > 1) { const s = document.createElement('span'); s.className = 'sep'; bar.appendChild(s); }
+    const save = document.createElement('button'); save.textContent = 'Save';
+    save.addEventListener('click', () => {
+      const blob = cur.bl[cur.tab], ext = (blob.type.split('/')[1] || 'jpg').replace('jpeg', 'jpg').split(';')[0];
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+      a.download = `surreallens-${cur.it.kind}-${cur.tab}-${cur.it.createdAt}.${ext}`;
+      document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    });
+    const del = document.createElement('button'); del.textContent = 'Delete';
+    del.addEventListener('click', async () => {
+      if (!confirm('Delete this from the Gallery? This can’t be undone.')) return;
+      try { await deleteItem(cur.it); } catch (e) { toast('Could not delete it.', 3000); return; }
+      closeView(); if (gmode === 'white') renderWhite(); else render();
+    });
+    bar.append(save);
+    if (it.kind !== 'video' && bl.original && bl.result) {
+      const both = document.createElement('button'); both.textContent = 'Save before + after';
+      both.addEventListener('click', async () => {
+        both.disabled = true;
+        try { saveBlob(await makeZip(pairFiles(cur.it, cur.bl)), `surreallens-${stampOf(cur.it.createdAt)}.zip`); }
+        catch (e) { console.warn('zip failed', e); toast('Could not make the zip.', 3000); }
+        both.disabled = false;
+      });
+      bar.append(both);
+    }
+    bar.append(del);
+    $('gview').classList.add('on');
+    show(tabs[0][0]);
+  }
+  $('gvClose').addEventListener('click', closeView);
+  $('galleryBack').addEventListener('click', closeGallery);
+  addEventListener('keydown', e => {
+    if (e.key !== 'Escape' || !root.classList.contains('on')) return;
+    if ($('gview').classList.contains('on')) closeView(); else closeGallery();
+  });
+  $('galleryOrb').addEventListener('click', openGallery);
+  $('entryOrb').addEventListener('click', openGallery);
+
+  return { addPhoto, addVideo, open: openGallery };
+})();
+function galleryAddPhoto() { gallery.addPhoto(); }
+function galleryAddVideo(blob) { gallery.addVideo(blob); }
+</script>
+</body>
+</html>

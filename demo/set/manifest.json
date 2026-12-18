@@ -1,0 +1,142 @@
+﻿{
+    "entries":  [
+                    {
+                        "route":  "photo_post",
+                        "method":  "POST",
+                        "status":  202,
+                        "inputImage":  "/demo/set/in_1.jpg",
+                        "response":  {
+                                         "id":  "demo-1",
+                                         "status":  "queued"
+                                     }
+                    },
+                    {
+                        "route":  "photo_get",
+                        "method":  "GET",
+                        "status":  200,
+                        "response":  {
+                                         "status":  "done",
+                                         "image":  "/demo/set/out_1.jpg",
+                                         "width":  672,
+                                         "height":  1024,
+                                         "seed":  1,
+                                         "nsfw":  false
+                                     }
+                    },
+                    {
+                        "route":  "photo_post",
+                        "method":  "POST",
+                        "status":  202,
+                        "inputImage":  "/demo/set/in_2.jpg",
+                        "response":  {
+                                         "id":  "demo-2",
+                                         "status":  "queued"
+                                     }
+                    },
+                    {
+                        "route":  "photo_get",
+                        "method":  "GET",
+                        "status":  200,
+                        "response":  {
+                                         "status":  "done",
+                                         "image":  "/demo/set/out_2.jpg",
+                                         "width":  768,
+                                         "height":  1024,
+                                         "seed":  2,
+                                         "nsfw":  false
+                                     }
+                    },
+                    {
+                        "route":  "photo_post",
+                        "method":  "POST",
+                        "status":  202,
+                        "inputImage":  "/demo/set/in_3.jpg",
+                        "response":  {
+                                         "id":  "demo-3",
+                                         "status":  "queued"
+                                     }
+                    },
+                    {
+                        "route":  "photo_get",
+                        "method":  "GET",
+                        "status":  200,
+                        "response":  {
+                                         "status":  "done",
+                                         "image":  "/demo/set/out_3.jpg",
+                                         "width":  672,
+                                         "height":  1024,
+                                         "seed":  3,
+                                         "nsfw":  false
+                                     }
+                    },
+                    {
+                        "route":  "photo_post",
+                        "method":  "POST",
+                        "status":  202,
+                        "inputImage":  "/demo/set/in_4.jpg",
+                        "response":  {
+                                         "id":  "demo-4",
+                                         "status":  "queued"
+                                     }
+                    },
+                    {
+                        "route":  "photo_get",
+                        "method":  "GET",
+                        "status":  200,
+                        "response":  {
+                                         "status":  "done",
+                                         "image":  "/demo/set/out_4.jpg",
+                                         "width":  768,
+                                         "height":  1024,
+                                         "seed":  4,
+                                         "nsfw":  false
+                                     }
+                    },
+                    {
+                        "route":  "photo_post",
+                        "method":  "POST",
+                        "status":  202,
+                        "inputImage":  "/demo/set/in_5.jpg",
+                        "response":  {
+                                         "id":  "demo-5",
+                                         "status":  "queued"
+                                     }
+                    },
+                    {
+                        "route":  "photo_get",
+                        "method":  "GET",
+                        "status":  200,
+                        "response":  {
+                                         "status":  "done",
+                                         "image":  "/demo/set/out_5.jpg",
+                                         "width":  672,
+                                         "height":  1024,
+                                         "seed":  5,
+                                         "nsfw":  false
+                                     }
+                    },
+                    {
+                        "route":  "photo_post",
+                        "method":  "POST",
+                        "status":  202,
+                        "inputImage":  "/demo/set/in_6.jpg",
+                        "response":  {
+                                         "id":  "demo-6",
+                                         "status":  "queued"
+                                     }
+                    },
+                    {
+                        "route":  "photo_get",
+                        "method":  "GET",
+                        "status":  200,
+                        "response":  {
+                                         "status":  "done",
+                                         "image":  "/demo/set/out_6.jpg",
+                                         "width":  1024,
+                                         "height":  672,
+                                         "seed":  6,
+                                         "nsfw":  false
+                                     }
+                    }
+                ]
+}

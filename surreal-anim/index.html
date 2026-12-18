@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>顯影義・凝縮・移置 — SurrealLens 動畫</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+  :root{ --ink:#111; --gray:#9a9a9a; --accent:#d9902b; --accent2:#e9b25a; }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%;background:#fff;overflow:hidden;font-family:"Noto Sans TC","Microsoft JhengHei",sans-serif}
+  #wrap{position:fixed;inset:0;display:flex;align-items:center;justify-content:center}
+  #stage{width:1280px;height:720px;background:#fff;position:relative;overflow:hidden;transform-origin:center center;flex:none}
+  .serif{font-family:"Noto Serif TC","PMingLiU","MingLiU","Songti TC",serif}
+  .abs{position:absolute}
+
+  /* panels */
+  .panel{position:absolute;left:0;top:0;width:480px;height:640px;transform-origin:0 0;background:#ddd;box-shadow:0 10px 30px rgba(0,0,0,.25);will-change:transform,opacity}
+  .panel>img.base{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+  .veil{position:absolute;inset:0;background:#fff;opacity:0}
+  .frag{position:absolute;background-image:url(before.jpg);background-size:480px 640px;mix-blend-mode:multiply;outline:2px solid rgba(217,144,43,.0);transform-origin:50% 50%}
+  .box{position:absolute;border:2px solid var(--accent);border-radius:3px;opacity:0;box-shadow:0 0 0 1px rgba(255,255,255,.6)}
+  .box i{position:absolute;left:-2px;top:-24px;font:700 13px/22px "Noto Sans TC","Microsoft JhengHei",sans-serif;font-style:normal;background:var(--accent);color:#fff;padding:0 8px;border-radius:3px;white-space:nowrap}
+  .pin{position:absolute;opacity:0;pointer-events:none}
+  .pin b{position:absolute;left:-6px;top:-6px;width:12px;height:12px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 4px rgba(217,144,43,.3)}
+  .pin span{position:absolute;left:14px;top:-13px;white-space:nowrap;background:rgba(17,17,17,.88);color:#fff;font:600 13px/24px "Noto Sans TC","Microsoft JhengHei",sans-serif;padding:0 9px;border-radius:3px}
+  .pin.l span{left:auto;right:14px}
+  .ring{position:absolute;border-radius:50%;border:3px solid var(--accent2);opacity:0;box-shadow:0 0 18px 4px rgba(233,178,90,.7), inset 0 0 14px rgba(233,178,90,.5)}
+
+  /* orb + trail on stage */
+  #trail{position:absolute;inset:0;width:1280px;height:720px;pointer-events:none}
+  #orb{position:absolute;width:34px;height:34px;margin:-17px 0 0 -17px;border-radius:50%;opacity:0;background:radial-gradient(circle,#fff 0,#ffe3a8 30%,rgba(233,178,90,.85) 55%,rgba(233,178,90,0) 72%);filter:blur(.3px)}
+  .cap{position:absolute;font:600 14px/1.4 "Noto Sans TC","Microsoft JhengHei",sans-serif;color:#444;text-align:center;opacity:0}
+  .cap em{font-style:normal;color:var(--accent);font-weight:800}
+
+  /* text blocks */
+  .blk{position:absolute;opacity:0}
+  .tag{display:inline-block;background:#111;color:#fff;font:700 17px/1 "Noto Sans TC","Microsoft JhengHei",sans-serif;padding:6px 9px;border-radius:3px;margin-bottom:18px}
+  .tag.g{background:#666}
+  .h{font-size:30px;line-height:1.35;color:#111;font-weight:700;margin-bottom:12px}
+  .h small{font-size:20px;font-weight:400;color:#555;margin-left:6px;letter-spacing:.5px}
+  .p{font-size:19px;line-height:1.75;color:#7d7d7d;margin-bottom:10px}
+  .p b{color:#222}
+  .ln{opacity:0}
+  .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
+  .chip{font-size:15px;padding:4px 12px;border:1.5px solid #ccc;border-radius:99px;color:#999;transition:none}
+  .chip.on{border-color:var(--accent);color:#fff;background:var(--accent)}
+  .big{font-size:34px;color:#111}
+  #title{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#fff;z-index:20}
+  #title .a{font-size:15px;letter-spacing:6px;color:#aaa;margin-bottom:26px}
+  #title .b{font-size:60px;font-weight:700;color:#111;letter-spacing:4px}
+  #title .c{font-size:22px;color:#777;margin-top:22px;letter-spacing:3px}
+  #foot{position:absolute;left:30px;bottom:18px;font-size:16px;color:#bbb;letter-spacing:1px}
+  #sum{inset:0}
+  .flow{position:absolute;left:60px;right:60px;top:150px;height:400px;display:flex;align-items:center;justify-content:space-between}
+  .card{width:230px;text-align:center}
+  .card .im{width:230px;height:307px;background-size:cover;background-position:center;box-shadow:0 8px 24px rgba(0,0,0,.2);margin-bottom:14px}
+  .card .t{font-size:26px;font-weight:700;color:#111}
+  .card .s{font-size:15px;color:#888;margin-top:4px}
+  .arrow{font-size:34px;color:#bbb}
+  .ops{display:flex;flex-direction:column;gap:22px;width:330px}
+  .op{border:2px solid var(--accent);border-radius:8px;padding:16px 18px}
+  .op .t{font-size:24px;font-weight:700;color:#111}
+  .op .t small{font-size:14px;color:#999;font-weight:400;margin-left:6px}
+  .op .s{font-size:16px;color:#777;margin-top:4px;line-height:1.5}
+  .sumtitle{position:absolute;left:0;right:0;top:56px;text-align:center;font-size:34px;font-weight:700;color:#111;letter-spacing:2px}
+
+  /* controls */
+  #bar{display:none;position:fixed;left:0;right:0;bottom:0;height:52px;background:#16161a;display:flex;align-items:center;gap:14px;padding:0 18px;color:#ddd;font:14px "Microsoft JhengHei",sans-serif}
+  #bar button{background:#2b2b33;color:#fff;border:0;border-radius:6px;height:32px;min-width:42px;padding:0 12px;cursor:pointer;font-size:15px}
+  #bar button:hover{background:#3b3b46}
+  #seek{flex:1;accent-color:#d9902b}
+  #tm{min-width:84px;text-align:right;font-variant-numeric:tabular-nums}
+</style>
+</head>
+<body>
+<div id="wrap">
+ <div id="stage"><!-- panels -->
+  <div class="panel" id="p1">
+    <img class="base" src="before.jpg" alt="原始照片">
+    <div class="veil" id="veil"></div>
+    <div id="frags"></div>
+    <div id="boxes"></div>
+    <div class="ring" id="ringP" style="left:187px;top:318px;width:66px;height:100px;border-radius:50%"></div>
+  </div>
+  <div class="panel" id="p2">
+    <img class="base" src="after.jpg" alt="超現實畫面">
+    <div id="pins"></div>
+    <div class="ring" id="ringB" style="left:186px;top:308px;width:72px;height:72px"></div>
+  </div>
+
+  <svg id="trail" viewBox="0 0 1280 720"><path id="path" d="" fill="none" stroke="#d9902b" stroke-width="2.5" stroke-dasharray="1 1" stroke-linecap="round" pathLength="1" opacity="0"/></svg>
+  <div id="orb"></div>
+  <div class="cap" id="cap1" style="left:50px;top:548px;width:288px"></div>
+  <div class="cap" id="cap2" style="left:390px;top:548px;width:288px"></div>
+
+  <!-- text blocks (x=740) -->
+  <div class="blk serif" data-s="3" data-e="9" style="left:740px;top:92px;width:470px">
+    <div class="tag">隱義</div>
+    <div class="h ln" data-d=".2">真實照片裡的殘餘與念頭</div>
+    <div class="p ln" data-d="1.4">窗戶外的景觀與室內空間融為一體,雲朵同時扮演了地板、牆壁和窗外景致的角色。</div>
+    <div class="p ln" data-d="2.6">日常生活中人們的活動,移置到了室內的物品上。</div>
+    <div class="p ln" data-d="3.6" style="font-size:16px;color:#aaa">▸ 先看這張照片裡「藏著」什麼:人物、柱列、窗外綠景、天花紋、地面倒影。</div>
+  </div>
+
+  <div class="blk serif" data-s="9" data-e="17" style="left:740px;top:92px;width:470px">
+    <div class="tag g">機制</div>
+    <div class="h ln" data-d=".2">凝縮 <small>Verdichtung</small></div>
+    <div class="p ln" data-d="1.0"><b>好幾個念頭、人物或場景,疊在一個影像上。</b></div>
+    <div class="p ln" data-d="2.0">五個片段被抽離原位,壓進同一個畫面,彼此半透明地重疊,最後只剩下一幅畫。</div>
+    <div class="chips ln" data-d="3.0" id="chips">
+      <span class="chip">人物</span><span class="chip">柱列</span><span class="chip">窗外綠景</span><span class="chip">天花條紋</span><span class="chip">地面倒影</span>
+    </div>
+  </div>
+
+  <div class="blk serif" data-s="17" data-e="26" style="left:740px;top:92px;width:470px">
+    <div class="tag g">機制</div>
+    <div class="h ln" data-d=".2">移置 <small>Verschiebung</small></div>
+    <div class="p ln" data-d="1.0"><b>真正的情緒重心,不出現在它原本的位置,被搬到一個無關緊要的東西上。</b></div>
+    <div class="p ln" data-d="2.4">原圖的視線落在遠處那位站著的人;畫裡人不見了,張力卻停在桌上一只安靜的黑瓶。</div>
+    <div class="p ln" data-d="4.6" style="font-size:16px;color:#aaa">▸ 情緒沒有消失,只是換了地方。</div>
+  </div>
+
+  <div class="blk serif" data-s="26" data-e="33.5" style="left:740px;top:92px;width:470px">
+    <div class="tag">顯義</div>
+    <div class="h ln" data-d=".2">圖「演」了什麼</div>
+    <div class="p ln" data-d="1.2">畫面呈現出一個被雲海吞噬的地方,日常的物件漂浮其中,有書桌、檯燈和瓶子,還有衣物和一個櫃子。</div>
+    <div class="p ln" data-d="3.2" style="font-size:16px;color:#aaa">▸ 這是別人「看見」的表層;它底下是前面的隱義、凝縮與移置。</div>
+  </div>
+
+  <!-- summary -->
+  <div class="blk serif" id="sum" data-s="33" data-e="99">
+    <div class="sumtitle ln" data-d=".1">從一張照片,到一個夢</div>
+    <div class="flow">
+      <div class="card ln" data-d=".6"><div class="im" style="background-image:url(before.jpg)"></div><div class="t">隱義</div><div class="s">照片裡的殘餘與念頭</div></div>
+      <div class="arrow ln" data-d="1.4">→</div>
+      <div class="ops">
+        <div class="op ln" data-d="1.8"><div class="t">凝縮<small>Verdichtung</small></div><div class="s">好幾個念頭疊在一個影像上</div></div>
+        <div class="op ln" data-d="2.6"><div class="t">移置<small>Verschiebung</small></div><div class="s">情緒重心搬到無關緊要的東西上</div></div>
+      </div>
+      <div class="arrow ln" data-d="3.4">→</div>
+      <div class="card ln" data-d="3.8"><div class="im" style="background-image:url(after.jpg)"></div><div class="t">顯義</div><div class="s">圖「演」了什麼</div></div>
+    </div>
+  </div>
+
+  <div id="foot">場域閱讀 Agent</div>
+ </div>
+</div>
+
+<script>
+const DUR = 42;
+const $ = id => document.getElementById(id);
+const clamp=(x,a=0,b=1)=>Math.min(b,Math.max(a,x));
+const lerp=(a,b,k)=>a+(b-a)*k;
+const ease=x=>x<.5?4*x*x*x:1-Math.pow(-2*x+2,3)/2;
+const prog=(t,a,b)=>ease(clamp((t-a)/(b-a)));
+const lin=(t,a,b)=>clamp((t-a)/(b-a));
+const trap=(t,a,b,c,d)=>prog(t,a,b)*(1-prog(t,c,d));
+
+/* ---------- data (panel coords 480x640) ---------- */
+const R=[ // regions of the real photo that get condensed
+ {n:'人物',    x:190,y:318,w:70, h:100, tx:240,ty:352, sc:.95, rot:-5},
+ {n:'柱列',    x:318,y:190,w:96, h:200, tx:290,ty:300, sc:.8,  rot:6},
+ {n:'窗外綠景',x:190,y:236,w:128,h:120, tx:225,ty:300, sc:1.1, rot:-3},
+ {n:'天花條紋',x:70, y:40, w:350,h:140, tx:240,ty:230, sc:.85, rot:4},
+ {n:'地面倒影',x:36, y:400,w:400,h:100, tx:240,ty:430, sc:.85, rot:-4},
+];
+const PINS=[ // on the painting
+ {n:'雲海',x:250,y:215,l:0},{n:'書桌',x:125,y:395,l:0},{n:'檯燈',x:60,y:262,l:0},
+ {n:'瓶子',x:222,y:343,l:0},{n:'衣物與櫃子',x:424,y:420,l:1},
+];
+
+/* ---------- build dynamic parts ---------- */
+const fr=[], bx=[], pn=[];
+R.forEach((r,i)=>{
+  const f=document.createElement('div'); f.className='frag';
+  f.style.cssText=`left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px;background-position:${-r.x}px ${-r.y}px;opacity:0`;
+  $('frags').appendChild(f); fr.push(f);
+  const b=document.createElement('div'); b.className='box';
+  b.style.cssText=`left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px`;
+  b.innerHTML=`<i>${r.n}</i>`; $('boxes').appendChild(b); bx.push(b);
+});
+PINS.forEach(p=>{
+  const e=document.createElement('div'); e.className='pin'+(p.l?' l':'');
+  e.style.cssText=`left:${p.x}px;top:${p.y}px`; e.innerHTML=`<b></b><span>${p.n}</span>`;
+  $('pins').appendChild(e); pn.push(e);
+});
+const chips=[...document.querySelectorAll('#chips .chip')];
+const blks=[...document.querySelectorAll('.blk')].map(b=>({el:b,s:+b.dataset.s,e:+b.dataset.e,ln:[...b.querySelectorAll('.ln')]}));
+
+/* ---------- geometry for S3 ---------- */
+const A={x:140,y:40,s:1}, SM1={x:50,y:150,s:.6}, SM2={x:390,y:150,s:.6};
+const P1pt={x:SM1.x+222*SM1.s, y:SM1.y+368*SM1.s};       // person in photo
+const P2pt={x:SM2.x+222*SM2.s, y:SM2.y+343*SM2.s};       // bottle in painting
+const C={x:(P1pt.x+P2pt.x)/2, y:Math.min(P1pt.y,P2pt.y)-190};
+$('path').setAttribute('d',`M${P1pt.x},${P1pt.y} Q${C.x},${C.y} ${P2pt.x},${P2pt.y}`);
+const bez=k=>({x:(1-k)*(1-k)*P1pt.x+2*(1-k)*k*C.x+k*k*P2pt.x, y:(1-k)*(1-k)*P1pt.y+2*(1-k)*k*C.y+k*k*P2pt.y});
+$('cap1').innerHTML='原圖:情緒重心在 <em>人物</em>';
+$('cap2').innerHTML='畫面:情緒重心落在 <em>瓶子</em>';
+
+function setPanel(el,g,op){ el.style.transform=`translate(${g.x}px,${g.y}px) scale(${g.s})`; el.style.opacity=op; }
+const mix=(a,b,k)=>({x:lerp(a.x,b.x,k),y:lerp(a.y,b.y,k),s:lerp(a.s,b.s,k)});
+
+/* ---------- master render(t) ---------- */
+function render(t){
+  // title
+  $('foot').style.opacity=prog(t,3,4);
+
+  // panel geometry
+  const k2=prog(t,17,18.2), k3=prog(t,26,27.5);
+  setPanel($('p1'), mix(A,SM1,k2), prog(t,2.4,3.4)*(1-prog(t,26,27))*(1-prog(t,33,34)));
+  setPanel($('p2'), mix(mix(A,SM2,k2),A,k3), prog(t,14,16.5)*(1-prog(t,33,34)));
+
+  // S1 boxes (隱義)
+  R.forEach((r,i)=>{ bx[i].style.opacity = trap(t,4.0+i*.9,4.4+i*.9,8.3,8.9); });
+
+  // S2 condensation
+  const dim=prog(t,9,10)*(1-prog(t,16,16.6));
+  $('veil').style.opacity=dim*.82;
+  R.forEach((r,i)=>{
+    const s0=9.6+i*.35;
+    const lift=prog(t,s0,s0+.5);          // lift off
+    const mv  =prog(t,s0+.3,s0+2.6);       // converge
+    const cx=lerp(r.x+r.w/2, r.tx, mv), cy=lerp(r.y+r.h/2, r.ty, mv);
+    const sc=lerp(1+.04*lift, r.sc, mv), rot=lerp(0, r.rot, mv);
+    const w=r.w, h=r.h, f=fr[i];
+    f.style.left=(cx-w/2)+'px'; f.style.top=(cy-h/2)+'px';
+    f.style.transform=`scale(${sc}) rotate(${rot}deg)`;
+    f.style.boxShadow=`0 ${6*lift}px ${18*lift}px rgba(0,0,0,${.35*lift})`;
+    f.style.opacity=(t<s0?0:1)*(1-prog(t,16,16.6));
+    f.style.outline=`2px solid rgba(217,144,43,${.8*lift*(1-mv)})`;
+  });
+  chips.forEach((c,i)=>c.classList.toggle('on', t>=9.6+i*.35+1.2 && t<17));
+
+  // S3 displacement
+  const capO=trap(t,18.6,19.2,25.4,26);
+  $('cap1').style.opacity=capO; $('cap2').style.opacity=capO*prog(t,22.8,23.6);
+  // ring on person: appears, pulses, then dims once energy leaves
+  const pul=.75+.25*Math.sin(t*5);
+  $('ringP').style.opacity = trap(t,18.4,19.0,22.6,23.4)*pul*(t>=17?1:0);
+  // orb travels
+  const tk=lin(t,19.6,22.9), te=ease(tk);
+  const o=bez(te);
+  $('orb').style.left=o.x+'px'; $('orb').style.top=o.y+'px';
+  $('orb').style.opacity = trap(t,19.2,19.6,23.2,23.7);
+  $('orb').style.transform=`scale(${1+.25*Math.sin(t*9)})`;
+  $('path').setAttribute('stroke-dasharray',`${te} 1`);
+  $('path').setAttribute('opacity', .9*trap(t,19.4,19.8,25.6,26.2));
+  // glow on bottle
+  $('ringB').style.opacity = prog(t,22.6,23.6)*(1-prog(t,26,27))*(.75+.25*Math.sin(t*4));
+  // fix: ring B is positioned around bottle in P2 coords
+  $('ringB').style.left='186px'; $('ringB').style.top='307px';
+
+  // S4 pins
+  pn.forEach((e,i)=>{ e.style.opacity=trap(t,27.4+i*.65,27.9+i*.65,32.8,33.5); });
+
+  // text blocks
+  blks.forEach(b=>{
+    const a=trap(t,b.s+.15,b.s+.8,b.e-.7,b.e-.1);
+    b.el.style.opacity=(b.el.id==='sum')?1:a;
+    b.el.style.transform=`translateY(${(1-prog(t,b.s+.15,b.s+.8))*12}px)`;
+    b.ln.forEach(l=>{
+      const d=+l.dataset.d, k=prog(t,b.s+d,b.s+d+.8);
+      l.style.opacity=k; l.style.transform=`translateY(${(1-k)*10}px)`;
+    });
+    if(b.el.id==='sum') b.el.style.opacity = prog(t,b.s,b.s+.3);
+  });
+}
+
+/* ---------- player (無控制列;進到畫面就從頭播、播完停住、離開歸零) ---------- */
+const START=2.6;   /* 略過片頭,直接從照片出現開始 */
+let T=START, playing=false, last=null;
+function seekTo(t){ T=clamp(t,0,DUR); render(T); }
+function loop(ts){
+  if(last===null) last=ts;
+  const dt=Math.min(.1,(ts-last)/1000); last=ts;
+  if(playing){ seekTo(T+dt); if(T>=DUR) playing=false; }
+  requestAnimationFrame(loop);
+}
+function fit(){ const w=innerWidth, h=innerHeight; $('stage').style.transform=`scale(${Math.min(w/1280,h/720)})`; }
+addEventListener('resize',fit); fit();
+window.seekTo=seekTo; window.setPlaying=v=>{playing=v};
+seekTo(START);
+if(window.self!==window.top){
+  new IntersectionObserver(([e])=>{
+    if(e.intersectionRatio>=.6){ if(!playing){ seekTo(START); playing=true; last=null; } }
+    else if(e.intersectionRatio<.2){ playing=false; seekTo(START); }
+  },{threshold:[0,.2,.6]}).observe($('stage'));
+} else playing=true;
+requestAnimationFrame(loop);</script>
+</body>
+</html>

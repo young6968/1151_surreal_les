@@ -1,0 +1,11 @@
+{
+  "a": ["m0_a.jpg", "m1_a.jpg", "m2_a.jpg"],
+  "b": ["m0_b.jpg"],
+  "c": ["m0_c.jpg"],
+  "d": ["m0_d.jpg"],
+  "e": ["m0_e.jpg", "m1_e.jpg", "m2_e.jpg", "m3_e.jpg"],
+  "f": ["m0_f.jpg", "m1_f.jpg", "m2_f.jpg", "m3_f.jpg"],
+  "g": ["m0_g.jpg", "m1_g.jpg", "m2_g.jpg", "m3_g.jpg"],
+  "h": ["m0_h.jpg", "m1_h.jpg", "m2_h.jpg", "m3_h.jpg"],
+  "i": ["m0_i.jpg"]
+}

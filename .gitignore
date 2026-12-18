@@ -1,0 +1,9 @@
+﻿*.pdf
+.claude/
+_work/
+tools/
+*.bat
+serve.py
+capture-net.js
+指令.txt
+講稿_*.md

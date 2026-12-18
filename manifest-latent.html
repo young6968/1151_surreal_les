@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>顯義與隱義</title>
+<style>
+  html,body{margin:0;height:100%;background:#111;overflow:hidden}
+  #stage{position:absolute;left:50%;top:50%;width:1920px;height:1080px;background:#fff;
+    transform-origin:center;font-family:"Noto Serif TC","Source Han Serif TC","PMingLiU",serif;color:#111}
+  .tag{position:absolute;background:#111;color:#fff;font-size:26px;font-weight:700;padding:4px 14px;border-radius:4px;left:120px;top:70px}
+  h1{position:absolute;left:120px;top:130px;margin:0;font-size:64px;letter-spacing:4px}
+  .sub{position:absolute;left:120px;top:222px;font-size:28px;color:#888;letter-spacing:2px}
+  .card{position:absolute;top:290px;width:820px;height:530px;box-sizing:border-box;display:flex;gap:30px}
+  #c1{left:100px;border:2px solid #111;padding:20px}
+  #c2{left:1000px;background:#111;color:#fff;padding:20px}
+  .card img{width:373px;height:490px;object-fit:cover;flex:none;display:block}
+  .txt{flex:1;padding:10px 6px 0 0}
+  .card .lab{font-size:18px;letter-spacing:4px}
+  .card .ttl{font-size:42px}
+  .card .q{font-size:22px;margin-bottom:16px}
+  .card .body{font-size:25px;line-height:1.7;min-height:0}
+  .lab{font-size:22px;letter-spacing:6px;opacity:.55;margin-bottom:10px}
+  .ttl{font-size:46px;font-weight:700;margin-bottom:6px}
+  .q{font-size:26px;opacity:.6;margin-bottom:26px}
+  .body{font-size:30px;line-height:1.75;min-height:220px}
+  .body b{font-weight:700;background:linear-gradient(transparent 62%,#d9d9d9 62%)}
+  #c2 .body b{background:linear-gradient(transparent 62%,#555 62%)}
+  .cur::after{content:"";display:inline-block;width:3px;height:.95em;background:currentColor;margin-left:3px;vertical-align:-.12em;animation:bl 1s steps(1) infinite}
+  @keyframes bl{50%{opacity:0}}
+  .arrow{position:absolute;left:925px;top:500px;width:70px;text-align:center;font-size:20px;color:#555}
+  .arrow svg{display:block;margin:6px auto 0}
+  .arrow .line{stroke:#111;stroke-width:3;fill:none;stroke-dasharray:140;stroke-dashoffset:140;transition:stroke-dashoffset 1.2s}
+  .arrow.on .line{stroke-dashoffset:0}
+  .arrow span{opacity:0;transition:opacity .8s}.arrow.on span{opacity:1}
+  .mech{position:absolute;left:100px;top:870px;width:1720px;display:flex;gap:40px;opacity:0;transition:opacity .8s}
+  .mech.on{opacity:1}
+  .mech div{flex:1;font-size:26px;line-height:1.6;border-top:2px solid #111;padding-top:12px}
+  .mech em{font-style:normal;font-weight:700;font-size:30px;margin-right:10px}
+  .foot{position:absolute;left:120px;bottom:36px;font-size:22px;color:#aaa}
+  #replay{position:absolute;right:60px;bottom:30px;font:20px sans-serif;color:#888;cursor:pointer;border:1px solid #ccc;padding:6px 16px;border-radius:20px;background:#fff}
+</style>
+</head>
+<body>
+<div id="stage">
+  <div class="tag">解讀</div>
+  <h1>顯義與隱義：看見畫面，也看見背後</h1>
+  <div class="sub">借用夢的解析：同一張圖，有「演出來的」，也有「藏起來的」</div>
+
+  <div class="card" id="c1">
+    <img src="img/surreal.jpg" alt="顯義：被雲海吞噬的房間">
+    <div class="txt">
+    <div class="lab">MANIFEST CONTENT</div>
+    <div class="ttl">顯義</div>
+    <div class="q">圖「演」了什麼？</div>
+    <div class="body" id="t1"></div>
+    </div>
+  </div>
+
+  <div class="arrow" id="ar">
+    <svg width="70" height="40" viewBox="0 0 70 40"><path class="line" d="M4 20 H62 M50 8 L62 20 L50 32"/></svg>
+    <span>凝縮<br>移置</span>
+  </div>
+
+  <div class="card" id="c2">
+    <img src="img/real.jpg" alt="隱義：真實照片">
+    <div class="txt">
+    <div class="lab">LATENT CONTENT</div>
+    <div class="ttl">隱義</div>
+    <div class="q">真實照片裡的殘餘與念頭</div>
+    <div class="body" id="t2"></div>
+    </div>
+  </div>
+
+  <div class="mech" id="mech">
+    <div><em>凝縮</em>Verdichtung：好幾個念頭、人物或場景，疊在一個影像上。</div>
+    <div><em>移置</em>Verschiebung：真正的情緒重心，不出現在它原本的位置，被搬到一個無關緊要的東西上。</div>
+  </div>
+
+  <div class="foot">場域閱讀 Agent</div>
+  <div id="replay">↻ 重播</div>
+</div>
+
+<script>
+const T1 = "畫面呈現出一個被<b>雲海吞噬</b>的地方，日常物件漂浮其中：書桌、檯燈、瓶子，還有衣物與櫃子。這是我們一眼看到的、被「演」出來的內容。";
+const T2 = "原本的照片是<b>寬闊的戶外與室內空間</b>。雲同時演了地板、牆壁與窗外景致；人們在空間中的感受與活動，被<b>移置到桌上的書與檯燈</b>，成了日常留下的痕跡。";
+
+const stage=document.getElementById('stage');
+function fit(){stage.style.transform=`translate(-50%,-50%) scale(${Math.min(innerWidth/1920,innerHeight/1080)})`}
+addEventListener('resize',fit);fit();
+
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+let run=0;
+async function type(el,html,id){
+  // 逐字打出，同時保留 <b> 標記
+  el.innerHTML="";el.classList.add('cur');
+  let out="",i=0,open=false;
+  while(i<html.length){
+    if(id!==run)return false;
+    if(html[i]==="<"){const j=html.indexOf(">",i);const tag=html.slice(i,j+1);
+      out+=tag;open=tag==="<b>";i=j+1;if(tag==="</b>")open=false;continue}
+    out+=html[i++];
+    el.innerHTML=out+(open?"</b>":"");
+    await sleep(/[，。：]/.test(html[i-1])?260:70);
+  }
+  el.classList.remove('cur');return true;
+}
+async function play(){
+  const id=++run;
+  for(const s of ['ar','mech'])document.getElementById(s).classList.remove('on');
+  t1.innerHTML=t2.innerHTML="";
+  await sleep(500);
+  if(!await type(t1,T1,id))return;
+  await sleep(500);document.getElementById('ar').classList.add('on');
+  await sleep(1300);
+  if(!await type(t2,T2,id))return;
+  await sleep(500);document.getElementById('mech').classList.add('on');
+}
+document.getElementById('replay').onclick=play;
+addEventListener('keydown',e=>{if(e.code==='Space')play()});
+play();
+</script>
+</body>
+</html>

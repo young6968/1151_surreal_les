@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><title>Form Catalog · carve</title>
+<style>html,body{margin:0;height:100%;background:#e8d5c7;overflow:hidden}#form{position:fixed;inset:0}canvas{position:absolute;inset:0;width:100%;height:100%;display:block}</style>
+<script src="form-geometry.js"></script>
+</head><body>
+<section id="form"><canvas></canvas></section>
+<script src="studio-renderers.js"></script>
+<script>
+const t0 = performance.now();
+(function f() { if (window.drawPortfolioForm) window.drawPortfolioForm((performance.now() - t0) / 1000); requestAnimationFrame(f); })();
+</script>
+</body></html>
